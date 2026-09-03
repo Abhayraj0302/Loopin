@@ -8,10 +8,10 @@
             <InsightsFilterSettings>
               <option name="connection">
                 <ConnectionSetting>
-                  <option name="appId" value="PLACEHOLDER" />
-                  <option name="mobileSdkAppId" value="" />
-                  <option name="projectId" value="" />
-                  <option name="projectNumber" value="" />
+                  <option name="appId" value="com.example.loopin" />
+                  <option name="mobileSdkAppId" value="1:711647214005:android:0ce968be37c4bb04c601fc" />
+                  <option name="projectId" value="loopin-a97f5" />
+                  <option name="projectNumber" value="711647214005" />
                 </ConnectionSetting>
               </option>
               <option name="signal" value="SIGNAL_UNSPECIFIED" />
