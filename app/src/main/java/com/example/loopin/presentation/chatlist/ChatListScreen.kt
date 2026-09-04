@@ -312,6 +312,8 @@ private fun ChatRow(
             item.otherUser?.email.orEmpty().ifBlank { "User" }
         }
     }
+    val otherUid = item.chat.otherParticipant(currentUserId)
+    val isTyping = item.chat.isTyping(otherUid)
     val lastMessageText = formatLastMessage(item.chat, currentUserId)
     val userClearedAt = item.chat.clearedAtFor(currentUserId)
     val displayUnreadCount = if (userClearedAt > 0L && item.chat.lastMessageTimestamp <= userClearedAt) 0 else item.unreadCount
@@ -352,8 +354,8 @@ private fun ChatRow(
             Spacer(Modifier.height(2.dp))
 
             Text(
-                text = lastMessageText,
-                color = TextSecondary,
+                text = if (isTyping) "typing..." else lastMessageText,
+                color = if (isTyping) Success else TextSecondary,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
