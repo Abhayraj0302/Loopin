@@ -6,6 +6,7 @@ data class User(
     val uid: String = "",
     val name: String = "",
     val email: String = "",
+    val username: String = "",
     @get:PropertyName("isOnline")
     @field:PropertyName("isOnline")
     val isOnline: Boolean = false,

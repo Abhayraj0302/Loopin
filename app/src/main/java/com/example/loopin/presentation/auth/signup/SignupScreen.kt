@@ -127,6 +127,40 @@ fun SignupScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         AppTextField(
+            value = uiState.username,
+            onValueChange = { viewModel.onEvent(SignupEvent.UsernameChanged(it)) },
+            placeholder = "johndoe123",
+            label = "Username",
+            error = uiState.usernameError,
+            trailingIcon = {
+                if (uiState.isCheckingUsername) {
+                    Text(
+                        text = "Checking...",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                } else if (uiState.isUsernameAvailable == true) {
+                    Text(
+                        text = "Available",
+                        color = Color.Green,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                } else if (uiState.isUsernameAvailable == false && uiState.username.isNotBlank() && uiState.usernameError == "Username already taken") {
+                    Text(
+                        text = "Taken",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                }
+            }
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        AppTextField(
             value = uiState.email,
             onValueChange = { viewModel.onEvent(SignupEvent.EmailChanged(it)) },
             placeholder = "Loop-in@gmail.com",

@@ -36,6 +36,15 @@ class AuthRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun deleteCurrentUser(): Result<Unit> {
+        return try {
+            firebaseAuth.currentUser?.delete()?.await()
+            Result.Success(Unit)
+        } catch (e: Exception) {
+            Result.Error(e)
+        }
+    }
+
     override suspend fun Logout(): Result<Unit> {
         return try {
             firebaseAuth.signOut()

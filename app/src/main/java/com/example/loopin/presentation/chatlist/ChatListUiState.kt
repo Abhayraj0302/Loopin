@@ -15,7 +15,7 @@ data class ChatListUiState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val searchQuery: String = "",
-    val newChatEmail: String = "",
+    val newChatUsername: String = "",
     val showNewChatDialog: Boolean = false,
     val isStartingChat: Boolean = false,
     val newChatError: String? = null

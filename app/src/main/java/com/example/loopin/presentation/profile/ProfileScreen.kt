@@ -63,6 +63,14 @@ fun ProfileScreen(
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
+            if (!uiState.user?.username.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "@${uiState.user?.username}",
+                    color = TextSecondary,
+                    fontSize = 14.sp
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Text(uiState.user?.email.orEmpty(), color = TextSecondary, fontSize = 14.sp)
         }

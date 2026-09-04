@@ -8,6 +8,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.example.loopin.presentation.auth.login.LoginScreen
 import com.example.loopin.presentation.auth.signup.SignupScreen
+import com.example.loopin.presentation.auth.usernamesetup.UsernameSetupScreen
 import com.example.loopin.presentation.chat.ChatDetailScreen
 import com.example.loopin.presentation.chatlist.ChatListScreen
 import com.example.loopin.presentation.profile.ProfileScreen
@@ -30,6 +31,11 @@ fun NavGraph(
                         popUpTo(Routes.LOGIN.route) { inclusive = true }
                     }
                 },
+                onUsernameSetupRequired = {
+                    navController.navigate(Routes.USERNAME_SETUP.route) {
+                        popUpTo(Routes.LOGIN.route) { inclusive = true }
+                    }
+                },
                 onSignUpClick = {
                     navController.navigate(Routes.SIGNUP.route)
                 }
@@ -45,6 +51,15 @@ fun NavGraph(
                 onSignInClick = {
                     navController.navigate(Routes.LOGIN.route) {
                         popUpTo(Routes.SIGNUP.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+        composable(Routes.USERNAME_SETUP.route) {
+            UsernameSetupScreen(
+                onSaved = {
+                    navController.navigate(Routes.CHATLIST.route) {
+                        popUpTo(Routes.USERNAME_SETUP.route) { inclusive = true }
                     }
                 }
             )

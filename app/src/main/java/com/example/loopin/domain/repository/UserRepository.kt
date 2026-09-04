@@ -12,4 +12,8 @@ interface UserRepository {
     suspend fun setOnlineStatus(uid: String, isOnline: Boolean): Result<Unit>
     suspend fun updateName(uid: String, name: String): Result<Unit>
     suspend fun setFcmToken(uid: String, token: String): Result<Unit>
+    suspend fun isUsernameAvailable(username: String): Result<Boolean>
+    suspend fun reserveUsername(uid: String, username: String): Result<Unit>
+    suspend fun findUserByUsername(username: String): Result<User?>
+    suspend fun changeUsername(uid: String, oldUsername: String?, newUsername: String): Result<Unit>
 }

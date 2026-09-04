@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +60,43 @@ fun EditProfileScreen(
             placeholder = "Your name",
             label = "Name",
             error = uiState.nameError
+        )
+
+        Spacer(Modifier.height(16.dp))
+
+        AppTextField(
+            value = uiState.username,
+            onValueChange = {
+                val clean = if (it.startsWith("@")) it.substring(1) else it
+                viewModel.onEvent(EditProfileEvent.UsernameChanged(clean))
+            },
+            placeholder = "johndoe123",
+            label = "Username",
+            error = uiState.usernameError,
+            trailingIcon = {
+                if (uiState.isCheckingUsername) {
+                    Text(
+                        text = "Checking...",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                } else if (uiState.isUsernameAvailable == true) {
+                    Text(
+                        text = "Available",
+                        color = Color.Green,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                } else if (uiState.isUsernameAvailable == false && uiState.username.isNotBlank() && uiState.usernameError == "Username already taken") {
+                    Text(
+                        text = "Taken",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                }
+            }
         )
 
         Spacer(Modifier.height(16.dp))

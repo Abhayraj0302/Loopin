@@ -114,12 +114,12 @@ class ChatListViewModel @Inject constructor(
             is ChatListEvent.ChatClicked -> { /* navigation handled by the screen directly */ }
             is ChatListEvent.NewChatClicked ->
                 _uiState.value = _uiState.value.copy(showNewChatDialog = true, newChatError = null)
-            is ChatListEvent.NewChatEmailChanged ->
-                _uiState.value = _uiState.value.copy(newChatEmail = event.email, newChatError = null)
+            is ChatListEvent.NewChatUsernameChanged ->
+                _uiState.value = _uiState.value.copy(newChatUsername = event.username, newChatError = null)
             is ChatListEvent.DismissNewChatDialog ->
                 _uiState.value = _uiState.value.copy(
                     showNewChatDialog = false,
-                    newChatEmail = "",
+                    newChatUsername = "",
                     newChatError = null
                 )
             is ChatListEvent.StartChatConfirmed -> startChat()
@@ -140,25 +140,25 @@ class ChatListViewModel @Inject constructor(
     }
 
     private fun startChat() {
-        val email = _uiState.value.newChatEmail.trim()
-        if (email.isEmpty()) {
-            _uiState.value = _uiState.value.copy(newChatError = "Enter an email address")
+        val username = _uiState.value.newChatUsername.trim()
+        if (username.isEmpty()) {
+            _uiState.value = _uiState.value.copy(newChatError = "Enter a username")
             return
         }
-        if (email.equals(_uiState.value.currentUser?.email, ignoreCase = true)) {
-            _uiState.value = _uiState.value.copy(newChatError = "That's your own email")
+        if (username.equals(_uiState.value.currentUser?.username, ignoreCase = true)) {
+            _uiState.value = _uiState.value.copy(newChatError = "That's your own username")
             return
         }
 
         _uiState.value = _uiState.value.copy(isStartingChat = true, newChatError = null)
         viewModelScope.launch {
-            when (val userResult = userRepository.findUserByEmail(email)) {
+            when (val userResult = userRepository.findUserByUsername(username)) {
                 is Result.Success<*> -> {
                     val otherUser = userResult.data as User?
                     if (otherUser == null) {
                         _uiState.value = _uiState.value.copy(
                             isStartingChat = false,
-                            newChatError = "No LoopIn user found with that email"
+                            newChatError = "No LoopIn user found with that username"
                         )
                         return@launch
                     }
@@ -167,7 +167,7 @@ class ChatListViewModel @Inject constructor(
                             _uiState.value = _uiState.value.copy(
                                 isStartingChat = false,
                                 showNewChatDialog = false,
-                                newChatEmail = ""
+                                newChatUsername = ""
                             )
                             _navigateToChat.emit(chatResult.data as String)
                         }

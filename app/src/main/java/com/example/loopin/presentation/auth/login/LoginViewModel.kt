@@ -15,7 +15,7 @@ import javax.inject.Inject
 @HiltViewModel
 class LoginViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
 ): ViewModel() {
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState = _uiState.asStateFlow()
@@ -75,7 +75,7 @@ class LoginViewModel @Inject constructor(
             passwordError = "Password cannot be empty"
         }
 
-        if (emailError != null || passwordError != null) {
+        if ((emailError != null) || (passwordError != null)) {
             _uiState.value = _uiState.value.copy(
                 emailError = emailError,
                 passwordError = passwordError
@@ -94,8 +94,15 @@ class LoginViewModel @Inject constructor(
                     val currentUser = authRepository.getCurrentUser()
                     if (currentUser != null) {
                         userRepository.createOrUpdateUserProfile(currentUser)
+                        val userProfile = userRepository.getUserById(currentUser.uid)
+                        if (userProfile is Result.Success && userProfile.data?.username.isNullOrBlank()) {
+                            _uiState.value = _uiState.value.copy(isLoading = false, needsUsernameSetup = true)
+                        } else {
+                            _uiState.value = _uiState.value.copy(isLoading = false, isLoginSuccessful = true)
+                        }
+                    } else {
+                        _uiState.value = _uiState.value.copy(isLoading = false, isLoginSuccessful = true)
                     }
-                    _uiState.value = _uiState.value.copy(isLoading = false, isLoginSuccessful = true)
                 }
                 is Result.Error -> {
                     val message = result.exception.message ?: "Authentication failed"

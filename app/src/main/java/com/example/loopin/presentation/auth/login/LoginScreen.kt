@@ -46,6 +46,7 @@ import com.example.loopin.ui.theme.TextSecondary
 @Composable
 fun LoginScreen(
     onLoginSuccess: () -> Unit,
+    onUsernameSetupRequired: () -> Unit,
     onSignUpClick: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: LoginViewModel = hiltViewModel()
@@ -55,6 +56,12 @@ fun LoginScreen(
     LaunchedEffect(uiState.isLoginSuccessful) {
         if (uiState.isLoginSuccessful) {
             onLoginSuccess()
+        }
+    }
+
+    LaunchedEffect(uiState.needsUsernameSetup) {
+        if (uiState.needsUsernameSetup) {
+            onUsernameSetupRequired()
         }
     }
 

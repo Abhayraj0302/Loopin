@@ -9,6 +9,7 @@ data class LoginUiState(
     val emailError : String ?= null,
     val passwordError : String ?= null,
     val isLoginSuccessful : Boolean = false,
+    val needsUsernameSetup : Boolean = false,
     val showForgotPasswordDialog : Boolean = false,
     val resetEmail : String = "",
     val resetEmailError : String ?= null,

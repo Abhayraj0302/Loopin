@@ -261,16 +261,19 @@ private fun ChatListContent(
             text = {
                 Column {
                     Text(
-                        text = "Enter the email of the user you want to chat with:",
+                        text = "Enter the username of the user you want to chat with:",
                         color = TextSecondary,
                         fontSize = 13.sp
                     )
                     Spacer(Modifier.height(12.dp))
                     AppTextField(
-                        value = uiState.newChatEmail,
-                        onValueChange = { onEvent(ChatListEvent.NewChatEmailChanged(it)) },
-                        placeholder = "user@example.com",
-                        label = "Email"
+                        value = uiState.newChatUsername,
+                        onValueChange = { input ->
+                            val clean = if (input.startsWith("@")) input.substring(1) else input
+                            onEvent(ChatListEvent.NewChatUsernameChanged(clean))
+                        },
+                        placeholder = "@username",
+                        label = "Username"
                     )
                     if (!uiState.newChatError.isNullOrBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -305,7 +308,9 @@ private fun ChatRow(
     onClick: () -> Unit
 ) {
     val displayName = item.otherUser?.name.orEmpty().ifBlank {
-        item.otherUser?.email.orEmpty().ifBlank { "User" }
+        item.otherUser?.username?.let { "@$it" }.orEmpty().ifBlank {
+            item.otherUser?.email.orEmpty().ifBlank { "User" }
+        }
     }
     val lastMessageText = formatLastMessage(item.chat, currentUserId)
     val userClearedAt = item.chat.clearedAtFor(currentUserId)
