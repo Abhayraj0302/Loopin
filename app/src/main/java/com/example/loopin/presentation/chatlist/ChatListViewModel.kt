@@ -4,21 +4,34 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.loopin.core.common.Result
 import com.example.loopin.domain.model.Chat
+import com.example.loopin.domain.model.User
 import com.example.loopin.domain.repository.AuthRepository
 import com.example.loopin.domain.repository.ChatRepository
+import com.example.loopin.domain.repository.UserRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+private data class ChatsWithUsers(
+    val items: List<ChatListItem> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null
+)
 
 @HiltViewModel
 class ChatListViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
-    private val authRepository: AuthRepository
-): ViewModel() {
+    private val authRepository: AuthRepository,
+    private val userRepository: UserRepository
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatListUiState())
     val uiState = _uiState.asStateFlow()
@@ -26,59 +39,149 @@ class ChatListViewModel @Inject constructor(
     private val _navigateToChat = MutableSharedFlow<String>()
     val navigateToChat = _navigateToChat.asSharedFlow()
 
-    private val CurrentUserId : String
+    private val _navigateToProfile = MutableSharedFlow<Unit>()
+    val navigateToProfile = _navigateToProfile.asSharedFlow()
+
+    private val currentUserId: String
         get() = authRepository.getCurrentUser()?.uid ?: ""
 
     init {
         loadChats()
+        observeCurrentUser()
     }
 
-    private fun loadChats() {
+    private fun observeCurrentUser() {
         viewModelScope.launch {
-            chatRepository.getChats(CurrentUserId).collect { result ->
-                when (result) {
-                    is Result.Loading ->
-                        _uiState.value = _uiState.value.copy(isLoading = true)
-                    is Result.Success<*> ->
-                        _uiState.value = _uiState.value.copy(
-                            isLoading = false,
-                            chats = result.data as List<Chat>
-                        )
-                    is Result.Error ->
-                        _uiState.value = _uiState.value.copy(
-                            isLoading = false,
-                            error = result.exception.message
-                        )
-                }
+            userRepository.observeUser(currentUserId).collect { user ->
+                _uiState.value = _uiState.value.copy(currentUser = user)
             }
         }
     }
 
-    fun onEvent(event: ChatListEvent){
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun loadChats() {
+        viewModelScope.launch {
+            chatRepository.getChats(currentUserId)
+                .flatMapLatest { result ->
+                    when (result) {
+                        is Result.Loading -> flowOf(ChatsWithUsers(isLoading = true))
+                        is Result.Error -> flowOf(
+                            ChatsWithUsers(error = result.exception.message ?: "Something went wrong")
+                        )
+                        is Result.Success<*> -> {
+                            @Suppress("UNCHECKED_CAST")
+                            val chats = result.data as List<Chat>
+                            val visibleChats = chats.filter { chat ->
+                                val hiddenAt = chat.hiddenAtFor(currentUserId)
+                                hiddenAt == 0L || chat.lastMessageTimestamp > hiddenAt
+                            }
+                            if (visibleChats.isEmpty()) {
+                                flowOf(ChatsWithUsers(items = emptyList()))
+                            } else {
+                                val perChatFlows = visibleChats.map { chat ->
+                                    val otherUid = chat.otherParticipant(currentUserId)
+                                    userRepository.observeUser(otherUid)
+                                        .map { user ->
+                                            ChatListItem(
+                                                chat = chat,
+                                                otherUser = user,
+                                                unreadCount = chat.unreadFor(currentUserId)
+                                            )
+                                        }
+                                }
+                                combine(perChatFlows) { itemsArray ->
+                                    ChatsWithUsers(
+                                        items = itemsArray.toList()
+                                            .sortedByDescending { it.chat.lastMessageTimestamp }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                .collect { combined ->
+                    _uiState.value = _uiState.value.copy(
+                        items = combined.items,
+                        isLoading = combined.isLoading,
+                        error = combined.error
+                    )
+                }
+        }
+    }
+
+    fun onEvent(event: ChatListEvent) {
         when (event) {
-            is ChatListEvent.ChatClicked -> { /* handled via navigateToChat below if needed */ }
+            is ChatListEvent.ChatClicked -> { /* navigation handled by the screen directly */ }
             is ChatListEvent.NewChatClicked ->
-                _uiState.value = _uiState.value.copy(showNewChatDialog = true)
-            is ChatListEvent.NewChatUidChanged ->
-                _uiState.value = _uiState.value.copy(newChatUid = event.uid)
+                _uiState.value = _uiState.value.copy(showNewChatDialog = true, newChatError = null)
+            is ChatListEvent.NewChatEmailChanged ->
+                _uiState.value = _uiState.value.copy(newChatEmail = event.email, newChatError = null)
             is ChatListEvent.DismissNewChatDialog ->
-                _uiState.value = _uiState.value.copy(showNewChatDialog = false, newChatUid = "")
+                _uiState.value = _uiState.value.copy(
+                    showNewChatDialog = false,
+                    newChatEmail = "",
+                    newChatError = null
+                )
             is ChatListEvent.StartChatConfirmed -> startChat()
+            is ChatListEvent.SearchQueryChanged ->
+                _uiState.value = _uiState.value.copy(searchQuery = event.query)
+            is ChatListEvent.ProfileClicked ->
+                viewModelScope.launch { _navigateToProfile.emit(Unit) }
+            is ChatListEvent.DeleteChatSwiped -> deleteChat(event.chatId)
+        }
+    }
+
+    private fun deleteChat(chatId: String) {
+        if (chatId.isBlank() || currentUserId.isBlank()) return
+        viewModelScope.launch {
+            chatRepository.clearChatForUser(chatId, currentUserId)
+            chatRepository.hideChatForUser(chatId, currentUserId)
         }
     }
 
     private fun startChat() {
-        val otherUid = _uiState.value.newChatUid.trim()
-        if (otherUid.isEmpty() || otherUid == CurrentUserId) return
+        val email = _uiState.value.newChatEmail.trim()
+        if (email.isEmpty()) {
+            _uiState.value = _uiState.value.copy(newChatError = "Enter an email address")
+            return
+        }
+        if (email.equals(_uiState.value.currentUser?.email, ignoreCase = true)) {
+            _uiState.value = _uiState.value.copy(newChatError = "That's your own email")
+            return
+        }
 
+        _uiState.value = _uiState.value.copy(isStartingChat = true, newChatError = null)
         viewModelScope.launch {
-            when (val result = chatRepository.getOrCreateChat(CurrentUserId, otherUid)) {
+            when (val userResult = userRepository.findUserByEmail(email)) {
                 is Result.Success<*> -> {
-                    _uiState.value = _uiState.value.copy(showNewChatDialog = false, newChatUid = "")
-                    _navigateToChat.emit(result.data as String)
+                    val otherUser = userResult.data as User?
+                    if (otherUser == null) {
+                        _uiState.value = _uiState.value.copy(
+                            isStartingChat = false,
+                            newChatError = "No LoopIn user found with that email"
+                        )
+                        return@launch
+                    }
+                    when (val chatResult = chatRepository.getOrCreateChat(currentUserId, otherUser.uid)) {
+                        is Result.Success<*> -> {
+                            _uiState.value = _uiState.value.copy(
+                                isStartingChat = false,
+                                showNewChatDialog = false,
+                                newChatEmail = ""
+                            )
+                            _navigateToChat.emit(chatResult.data as String)
+                        }
+                        is Result.Error -> _uiState.value = _uiState.value.copy(
+                            isStartingChat = false,
+                            newChatError = chatResult.exception.message
+                        )
+                        else -> {}
+                    }
                 }
-                is Result.Error ->
-                    _uiState.value = _uiState.value.copy(error = result.exception.message)
+                is Result.Error -> _uiState.value = _uiState.value.copy(
+                    isStartingChat = false,
+                    newChatError = userResult.exception.message
+                )
                 else -> {}
             }
         }

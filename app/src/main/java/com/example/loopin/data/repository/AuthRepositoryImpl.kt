@@ -54,6 +54,17 @@ class AuthRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun updateDisplayName(name: String): Result<Unit> {
+        return try {
+            firebaseAuth.currentUser?.updateProfile(
+                UserProfileChangeRequest.Builder().setDisplayName(name).build()
+            )?.await()
+            Result.Success(Unit)
+        } catch (e: Exception) {
+            Result.Error(e)
+        }
+    }
+
     override fun getCurrentUser(): User? {
         val firebaseUser = firebaseAuth.currentUser ?: return null
         return User(

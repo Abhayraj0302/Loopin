@@ -35,7 +35,8 @@ fun AppTextField(
     leadingIcon: @Composable (() -> Unit)? = null,
     error: String? = null,
     isError: Boolean = error != null,
-    errorPosition: ErrorPosition = ErrorPosition.BELOW
+    errorPosition: ErrorPosition = ErrorPosition.BELOW,
+    readOnly: Boolean = false
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         if (!label.isNullOrBlank()) {
@@ -62,6 +63,7 @@ fun AppTextField(
             placeholder = { Text(text = placeholder, color = TextSecondary) },
             leadingIcon = leadingIcon,
             isError = isError,
+            readOnly = readOnly,
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = Surface2,

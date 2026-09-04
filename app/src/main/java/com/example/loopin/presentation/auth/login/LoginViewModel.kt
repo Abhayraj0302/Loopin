@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.loopin.core.common.Result
 import com.example.loopin.domain.repository.AuthRepository
+import com.example.loopin.domain.repository.UserRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +14,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val userRepository: UserRepository
 ): ViewModel() {
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState = _uiState.asStateFlow()
@@ -30,7 +32,28 @@ class LoginViewModel @Inject constructor(
                 _uiState.value =  _uiState.value.copy(isPasswordVisible = !_uiState.value.isPasswordVisible)
 
             is LoginEvent.LoginClicked -> login()
-            is LoginEvent.ForgotPasswordClicked -> {}
+            is LoginEvent.ForgotPasswordClicked -> {
+                _uiState.value = _uiState.value.copy(
+                    showForgotPasswordDialog = true,
+                    resetEmail = _uiState.value.email,
+                    resetEmailError = null,
+                    resetEmailSent = false
+                )
+            }
+            is LoginEvent.DismissForgotPasswordDialog -> {
+                _uiState.value = _uiState.value.copy(
+                    showForgotPasswordDialog = false,
+                    resetEmailError = null,
+                    resetEmailSent = false
+                )
+            }
+            is LoginEvent.ResetEmailChanged -> {
+                _uiState.value = _uiState.value.copy(
+                    resetEmail = event.email,
+                    resetEmailError = null
+                )
+            }
+            is LoginEvent.SendResetClicked -> sendResetEmail()
             is LoginEvent.SignUpClicked -> {} // navigate to Signup Screen
         }
     }
@@ -67,8 +90,13 @@ class LoginViewModel @Inject constructor(
                 passwordError = null
             )
             when (val result = authRepository.login(email, password)) {
-                is Result.Success<*> ->
+                is Result.Success<*> -> {
+                    val currentUser = authRepository.getCurrentUser()
+                    if (currentUser != null) {
+                        userRepository.createOrUpdateUserProfile(currentUser)
+                    }
                     _uiState.value = _uiState.value.copy(isLoading = false, isLoginSuccessful = true)
+                }
                 is Result.Error -> {
                     val message = result.exception.message ?: "Authentication failed"
                     val lowerMsg = message.lowercase()
@@ -88,6 +116,40 @@ class LoginViewModel @Inject constructor(
                             emailError = message
                         )
                     }
+                }
+                else -> {}
+            }
+        }
+    }
+
+    private fun sendResetEmail() {
+        val email = _uiState.value.resetEmail.trim()
+        if (email.isBlank()) {
+            _uiState.value = _uiState.value.copy(resetEmailError = "Email cannot be empty")
+            return
+        }
+        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            _uiState.value = _uiState.value.copy(resetEmailError = "Invalid email format")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                resetEmailError = null,
+                resetEmailSent = false
+            )
+            when (val result = authRepository.sendPasswordResetEmail(email)) {
+                is Result.Success<*> -> {
+                    _uiState.value = _uiState.value.copy(
+                        resetEmailSent = true,
+                        resetEmailError = null
+                    )
+                }
+                is Result.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        resetEmailSent = false,
+                        resetEmailError = result.exception.message ?: "Failed to send reset email"
+                    )
                 }
                 else -> {}
             }

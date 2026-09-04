@@ -1,50 +1,72 @@
 package com.example.loopin.presentation.chatlist
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.example.loopin.domain.model.Chat
 import com.example.loopin.ui.components.AppTextField
+import com.example.loopin.ui.components.InitialsAvatar
 import com.example.loopin.ui.components.PrimaryButton
 import com.example.loopin.ui.theme.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun ChatListScreen(
     onChatClick: (String) -> Unit,
+    onProfileClick: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ChatListViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
     LaunchedEffect(Unit) {
-        viewModel.navigateToChat.collect { chatId -> onChatClick(chatId) }
+        launch {
+            viewModel.navigateToChat.collect { chatId -> onChatClick(chatId) }
+        }
+        launch {
+            viewModel.navigateToProfile.collect { onProfileClick() }
+        }
     }
 
     ChatListContent(
         uiState = uiState,
         onEvent = viewModel::onEvent,
-        onChatClick = onChatClick
+        onChatClick = onChatClick,
+        onProfileClick = onProfileClick,
+        modifier = modifier
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatListContent(
     uiState: ChatListUiState,
     onEvent: (ChatListEvent) -> Unit,
-    onChatClick: (String) -> Unit
+    onChatClick: (String) -> Unit,
+    onProfileClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Box(modifier = Modifier.fillMaxSize().background(BgBase)) {
+    var chatToDelete by remember { mutableStateOf<String?>(null) }
+
+    Box(modifier = modifier.fillMaxSize().background(BgBase)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -52,17 +74,122 @@ private fun ChatListContent(
                 .padding(horizontal = 20.dp)
         ) {
             Spacer(Modifier.height(16.dp))
-            Text("Chats", color = TextPrimary, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(20.dp))
 
-            if (uiState.chats.isEmpty() && !uiState.isLoading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No chats yet — tap + to start one", color = TextSecondary, fontSize = 14.sp)
+            // Top bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Chats",
+                    color = TextPrimary,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            onEvent(ChatListEvent.ProfileClicked)
+                            onProfileClick()
+                        }
+                ) {
+                    InitialsAvatar(
+                        name = uiState.currentUser?.name.orEmpty().ifBlank { "User" },
+                        size = 40.dp
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // Search bar
+            AppTextField(
+                value = uiState.searchQuery,
+                onValueChange = { onEvent(ChatListEvent.SearchQueryChanged(it)) },
+                placeholder = "Search chats...",
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        tint = TextSecondary
+                    )
+                }
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            if (uiState.isLoading && uiState.items.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = OrangePrimary)
+                }
+            } else if (uiState.filteredItems.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (uiState.searchQuery.isNotBlank()) "No matching chats" else "No chats yet — tap + to start one",
+                        color = TextSecondary,
+                        fontSize = 14.sp
+                    )
                 }
             } else {
-                LazyColumn {
-                    items(uiState.chats, key = { it.id }) { chat ->
-                        ChatRow(chat = chat, onClick = { onChatClick(chat.id) })
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(
+                        items = uiState.filteredItems,
+                        key = { it.chat.id }
+                    ) { item ->
+                        val dismissState = rememberSwipeToDismissBoxState(
+                            confirmValueChange = { value ->
+                                if (value == SwipeToDismissBoxValue.EndToStart) {
+                                    chatToDelete = item.chat.id
+                                    false
+                                } else {
+                                    false
+                                }
+                            }
+                        )
+
+                        SwipeToDismissBox(
+                            state = dismissState,
+                            enableDismissFromStartToEnd = false,
+                            backgroundContent = {
+                                val isDeleting = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isDeleting) Error else Color.Transparent)
+                                        .padding(horizontal = 20.dp),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete",
+                                        tint = Color.White
+                                    )
+                                }
+                            },
+                            content = {
+                                Box(modifier = Modifier.background(BgBase)) {
+                                    ChatRow(
+                                        item = item,
+                                        currentUserId = uiState.currentUser?.uid.orEmpty(),
+                                        onClick = { onChatClick(item.chat.id) }
+                                    )
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -71,75 +198,195 @@ private fun ChatListContent(
         FloatingActionButton(
             onClick = { onEvent(ChatListEvent.NewChatClicked) },
             containerColor = OrangePrimary,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
+            contentColor = TextPrimary,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(20.dp)
         ) {
-            Text("+", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = "New Chat"
+            )
         }
+    }
+
+    if (chatToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { chatToDelete = null },
+            containerColor = Surface2,
+            title = {
+                Text(
+                    text = "Delete Chat",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Delete this chat? This only removes the message history for you.",
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        chatToDelete?.let { onEvent(ChatListEvent.DeleteChatSwiped(it)) }
+                        chatToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Error)
+                ) {
+                    Text("Delete", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { chatToDelete = null }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 
     if (uiState.showNewChatDialog) {
         AlertDialog(
             onDismissRequest = { onEvent(ChatListEvent.DismissNewChatDialog) },
             containerColor = Surface2,
-            title = { Text("Start a chat", color = TextPrimary) },
+            title = {
+                Text(
+                    text = "Start a chat",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column {
                     Text(
-                        "Enter the other user's UID (temporary — until contacts are added)",
-                        color = TextSecondary, fontSize = 12.sp
+                        text = "Enter the email of the user you want to chat with:",
+                        color = TextSecondary,
+                        fontSize = 13.sp
                     )
                     Spacer(Modifier.height(12.dp))
                     AppTextField(
-                        value = uiState.newChatUid,
-                        onValueChange = { onEvent(ChatListEvent.NewChatUidChanged(it)) },
-                        placeholder = "Other user's UID",
-                        label = "UID"
+                        value = uiState.newChatEmail,
+                        onValueChange = { onEvent(ChatListEvent.NewChatEmailChanged(it)) },
+                        placeholder = "user@example.com",
+                        label = "Email"
                     )
+                    if (!uiState.newChatError.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = uiState.newChatError,
+                            color = Error,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             },
             confirmButton = {
                 PrimaryButton(
                     text = "Start Chat",
                     onClick = { onEvent(ChatListEvent.StartChatConfirmed) },
-                    isLoading = false
+                    isLoading = uiState.isStartingChat
                 )
             },
             dismissButton = {
-                Text(
-                    "Cancel", color = TextSecondary,
-                    modifier = Modifier.padding(8.dp)
-                )
+                TextButton(onClick = { onEvent(ChatListEvent.DismissNewChatDialog) }) {
+                    Text("Cancel", color = TextSecondary)
+                }
             }
         )
     }
 }
 
 @Composable
-private fun ChatRow(chat: Chat, onClick: () -> Unit) {
-    val otherLabel = "User ${chat.participants.firstOrNull { it.isNotBlank() }?.takeLast(6) ?: "?"}"
+private fun ChatRow(
+    item: ChatListItem,
+    currentUserId: String,
+    onClick: () -> Unit
+) {
+    val displayName = item.otherUser?.name.orEmpty().ifBlank {
+        item.otherUser?.email.orEmpty().ifBlank { "User" }
+    }
+    val lastMessageText = formatLastMessage(item.chat, currentUserId)
+    val userClearedAt = item.chat.clearedAtFor(currentUserId)
+    val displayUnreadCount = if (userClearedAt > 0L && item.chat.lastMessageTimestamp <= userClearedAt) 0 else item.unreadCount
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier.size(48.dp).clip(CircleShape).background(Surface2),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(otherLabel.takeLast(2).uppercase(), color = OrangePrimary, fontWeight = FontWeight.Bold)
-        }
+        InitialsAvatar(
+            name = displayName,
+            size = 48.dp,
+            isOnline = item.otherUser?.isOnline
+        )
+
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f).clickableRow(onClick)) {
-            Text(otherLabel, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = displayName,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(2.dp))
+
             Text(
-                chat.lastMessage.ifBlank { "No messages yet" },
-                color = TextSecondary, fontSize = 13.sp, maxLines = 1
+                text = lastMessageText,
+                color = TextSecondary,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+        }
+
+        if (displayUnreadCount > 0) {
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(OrangePrimary),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (displayUnreadCount > 99) "99+" else displayUnreadCount.toString(),
+                    color = TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
 
-private fun Modifier.clickableRow(onClick: () -> Unit): Modifier =
-    this.then(Modifier)
+private fun formatLastMessage(
+    chat: com.example.loopin.domain.model.Chat,
+    currentUserId: String
+): String {
+    if (chat.lastMessage.isBlank()) return "No messages yet"
+
+    val userClearedAt = chat.clearedAtFor(currentUserId)
+    if (userClearedAt > 0L && chat.lastMessageTimestamp <= userClearedAt) {
+        return "No messages yet"
+    }
+
+    val senderId = chat.lastMessageSenderId
+    val prefix = if (senderId == currentUserId) "You: " else ""
+    return "$prefix${chat.lastMessage}"
+}

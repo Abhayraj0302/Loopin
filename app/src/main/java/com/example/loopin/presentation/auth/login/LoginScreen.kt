@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -177,5 +179,66 @@ fun LoginScreen(
                 modifier = Modifier.clickable { onSignUpClick() }
             )
         }
+    }
+
+    if (uiState.showForgotPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { viewModel.onEvent(LoginEvent.DismissForgotPasswordDialog) },
+            containerColor = BgBase,
+            title = {
+                Text(
+                    text = "Reset Password",
+                    color = TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Enter your email address and we'll send you a link to reset your password.",
+                        color = TextSecondary,
+                        fontSize = 14.sp
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    AppTextField(
+                        value = uiState.resetEmail,
+                        onValueChange = { viewModel.onEvent(LoginEvent.ResetEmailChanged(it)) },
+                        placeholder = "Loop-in@gmail.com",
+                        label = "Email",
+                        error = uiState.resetEmailError
+                    )
+                    if (uiState.resetEmailSent) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Password reset email sent successfully!",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.onEvent(LoginEvent.SendResetClicked) }
+                ) {
+                    Text(
+                        text = "Send",
+                        color = OrangePrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.onEvent(LoginEvent.DismissForgotPasswordDialog) }
+                ) {
+                    Text(
+                        text = "Cancel",
+                        color = TextSecondary
+                    )
+                }
+            }
+        )
     }
 }

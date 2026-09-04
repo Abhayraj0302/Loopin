@@ -6,5 +6,7 @@ data class Message(
     val senderId: String = "",
     val text: String = "",
     val timestamp: Long = System.currentTimeMillis(),
-    val status: String = "Sent"
+    val status: String = "Sent",
+    val type: String = "text",
+    val mediaUrl: String = ""
 )

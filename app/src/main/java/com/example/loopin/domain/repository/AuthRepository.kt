@@ -9,6 +9,7 @@ interface AuthRepository {
     suspend fun Logout(): Result<Unit>
     suspend fun signupWithEmail(email: String, password: String, name: String): Result<Unit>
     suspend fun sendPasswordResetEmail(email: String): Result<Unit>
+    suspend fun updateDisplayName(name: String): Result<Unit>
     fun getCurrentUser(): User?
     fun isUserLoggedIn(): Boolean
     fun oberveAuthState(): Flow<User?>
