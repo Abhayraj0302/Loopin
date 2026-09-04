@@ -42,4 +42,29 @@ object DateTimeUtils {
         if (timestamp <= 0L) return "Offline"
         return "last seen ${formatChatTimestamp(timestamp)}"
     }
+
+    fun formatDateHeader(timestamp: Long): String {
+        if (timestamp <= 0L) return ""
+
+        val now = Calendar.getInstance()
+        val then = Calendar.getInstance().apply { timeInMillis = timestamp }
+
+        val isSameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
+                now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+
+        if (isSameDay) return "Today"
+
+        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val isYesterday = yesterday.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
+                yesterday.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+
+        if (isYesterday) return "Yesterday"
+
+        val format = if (now.get(Calendar.YEAR) == then.get(Calendar.YEAR)) {
+            "MMMM d"
+        } else {
+            "MMMM d, yyyy"
+        }
+        return SimpleDateFormat(format, Locale.getDefault()).format(Date(timestamp))
+    }
 }

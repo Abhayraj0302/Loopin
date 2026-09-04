@@ -1,8 +1,9 @@
 package com.example.loopin.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -15,10 +16,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.loopin.core.util.AvatarUtils
+import com.example.loopin.ui.theme.AvatarBgDark
 import com.example.loopin.ui.theme.BgBase
 import com.example.loopin.ui.theme.OrangePrimary
 import com.example.loopin.ui.theme.Success
-import com.example.loopin.ui.theme.Surface3
+import com.example.loopin.ui.theme.TextDim
 
 @Composable
 fun InitialsAvatar(
@@ -26,7 +28,7 @@ fun InitialsAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
     isOnline: Boolean? = null,
-    backgroundColor: androidx.compose.ui.graphics.Color = Surface3,
+    backgroundColor: androidx.compose.ui.graphics.Color = AvatarBgDark,
     textColor: androidx.compose.ui.graphics.Color = OrangePrimary
 ) {
     Box(modifier = modifier.size(size)) {
@@ -45,21 +47,21 @@ fun InitialsAvatar(
             )
         }
 
-        if (isOnline == true) {
+        if (isOnline != null) {
             Box(
                 modifier = Modifier
-                    .size(size / 3.4f)
+                    .size(size / 3.8f)
                     .align(Alignment.BottomEnd)
                     .clip(CircleShape)
                     .background(BgBase)
-                    .border(2.dp, BgBase, CircleShape),
+                    .padding(2.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(size / 4.2f)
+                        .fillMaxSize()
                         .clip(CircleShape)
-                        .background(Success)
+                        .background(if (isOnline) Success else TextDim)
                 )
             }
         }

@@ -26,6 +26,9 @@ val Surface3         = Color(0xFF1E1E1E)
 val Border           = Color(0xFF222222)
 val DividerSubtle    = Color(0xFF2A2A2A)
 
+// ── Avatar ─────────────────────────────────────────
+val AvatarBgDark     = Color(0xFF1E140A) // Dark brown/warm black for avatar background
+
 // ── Text ───────────────────────────────────────────
 val TextPrimary      = Color(0xFFFFFFFF)
 val TextSecondary    = Color(0xFFAAAAAA)

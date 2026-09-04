@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -149,8 +148,23 @@ private fun ChatDetailContent(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(uiState.messages, key = { it.id }) { message ->
-                        MessageBubble(message = message, isOwnMessage = message.senderId == uiState.currentUserId)
+                    var lastDate: String? = null
+                    
+                    uiState.messages.forEach { message ->
+                        val date = DateTimeUtils.formatDateHeader(message.timestamp)
+                        if (date != lastDate) {
+                            item(key = "date_$date") {
+                                DateHeader(date = date)
+                            }
+                            lastDate = date
+                        }
+                        
+                        item(key = message.id) {
+                            MessageBubble(
+                                message = message,
+                                isOwnMessage = message.senderId == uiState.currentUserId
+                            )
+                        }
                     }
                 }
             }
@@ -263,7 +277,7 @@ private fun MessageBubble(message: Message, isOwnMessage: Boolean) {
                     )
                 )
                 .background(if (isOwnMessage) OrangePrimary else Surface2)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             if (message.type == "image" && message.mediaUrl.isNotBlank()) {
                 val bitmap = remember(message.mediaUrl) {
@@ -284,8 +298,45 @@ private fun MessageBubble(message: Message, isOwnMessage: Boolean) {
                     Text("Couldn't load image", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                 }
             } else {
-                Text(message.text, color = Color.White, fontSize = 15.sp)
+                Text(
+                    text = message.text,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp
+                )
             }
+
+            Spacer(Modifier.height(4.dp))
+
+            Text(
+                text = DateTimeUtils.formatMessageTime(message.timestamp),
+                color = if (isOwnMessage) Color.White.copy(alpha = 0.7f) else TextSecondary,
+                fontSize = 11.sp,
+                modifier = Modifier.align(Alignment.End)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DateHeader(date: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = Surface2.copy(alpha = 0.8f),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text(
+                text = date,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                color = TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }

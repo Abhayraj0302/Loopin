@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.loopin.core.util.DateTimeUtils
 import com.example.loopin.ui.components.AppTextField
 import com.example.loopin.ui.components.InitialsAvatar
 import com.example.loopin.ui.components.PrimaryButton
@@ -99,22 +100,26 @@ private fun ChatListContent(
                 ) {
                     InitialsAvatar(
                         name = uiState.currentUser?.name.orEmpty().ifBlank { "User" },
-                        size = 40.dp
+                        size = 44.dp
                     )
                 }
             }
 
             Spacer(Modifier.height(16.dp))
 
+            // Search bar
             AppTextField(
                 value = uiState.searchQuery,
                 onValueChange = { onEvent(ChatListEvent.SearchQueryChanged(it)) },
-                placeholder = "Search chats...",
+                placeholder = "Search conversations...",
+                shape = CircleShape,
+                unfocusedBorderColor = Color.Transparent,
+                focusedBorderColor = OrangePrimary.copy(alpha = 0.3f),
                 leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = TextSecondary
+                    Text(
+                        text = "🔍",
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                        fontSize = 16.sp
                     )
                 }
             )
@@ -142,8 +147,7 @@ private fun ChatListContent(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    contentPadding = PaddingValues(bottom = 80.dp)
                 ) {
                     items(
                         items = uiState.filteredItems,
@@ -168,7 +172,6 @@ private fun ChatListContent(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(12.dp))
                                         .background(if (isDeleting) Error else Color.Transparent)
                                         .padding(horizontal = 20.dp),
                                     contentAlignment = Alignment.CenterEnd
@@ -181,11 +184,16 @@ private fun ChatListContent(
                                 }
                             },
                             content = {
-                                Box(modifier = Modifier.background(BgBase)) {
+                                Column(modifier = Modifier.background(BgBase)) {
                                     ChatRow(
                                         item = item,
                                         currentUserId = uiState.currentUser?.uid.orEmpty(),
                                         onClick = { onChatClick(item.chat.id) }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                        color = DividerSubtle,
+                                        thickness = 0.5.dp
                                     )
                                 }
                             }
@@ -327,66 +335,73 @@ private fun ChatRow(
     val lastMessageText = formatLastMessage(item.chat, currentUserId)
     val userClearedAt = item.chat.clearedAtFor(currentUserId)
     val displayUnreadCount = if (userClearedAt > 0L && item.chat.lastMessageTimestamp <= userClearedAt) 0 else item.unreadCount
+    val timestamp = DateTimeUtils.formatChatTimestamp(item.chat.lastMessageTimestamp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         InitialsAvatar(
             name = displayName,
-            size = 48.dp,
+            size = 52.dp,
             isOnline = item.otherUser?.isOnline
         )
 
         Spacer(Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = displayName,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            Text(
+                text = displayName,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
 
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(4.dp))
 
             Text(
                 text = if (isTyping) "typing..." else lastMessageText,
                 color = if (isTyping) Success else TextSecondary,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        if (displayUnreadCount > 0) {
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(OrangePrimary),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (displayUnreadCount > 99) "99+" else displayUnreadCount.toString(),
-                    color = TextPrimary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+        Spacer(Modifier.width(8.dp))
+
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = timestamp,
+                color = if (displayUnreadCount > 0) OrangePrimary else TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = if (displayUnreadCount > 0) FontWeight.Bold else FontWeight.Normal
+            )
+
+            if (displayUnreadCount > 0) {
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(OrangePrimary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (displayUnreadCount > 99) "99" else displayUnreadCount.toString(),
+                        color = TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }

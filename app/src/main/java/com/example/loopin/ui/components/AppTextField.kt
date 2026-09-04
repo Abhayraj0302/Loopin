@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.loopin.ui.theme.Border
@@ -37,7 +38,11 @@ fun AppTextField(
     error: String? = null,
     isError: Boolean = error != null,
     errorPosition: ErrorPosition = ErrorPosition.BELOW,
-    readOnly: Boolean = false
+    readOnly: Boolean = false,
+    shape: Shape = RoundedCornerShape(12.dp),
+    containerColor: Color = Surface2,
+    focusedBorderColor: Color = OrangePrimary,
+    unfocusedBorderColor: Color = Border
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         if (!label.isNullOrBlank()) {
@@ -66,13 +71,13 @@ fun AppTextField(
             trailingIcon = trailingIcon,
             isError = isError,
             readOnly = readOnly,
-            shape = RoundedCornerShape(12.dp),
+            shape = shape,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Surface2,
-                unfocusedContainerColor = Surface2,
+                focusedContainerColor = containerColor,
+                unfocusedContainerColor = containerColor,
                 errorContainerColor = GoogleRed.copy(alpha = 0.15f),
-                focusedBorderColor = OrangePrimary,
-                unfocusedBorderColor = Border,
+                focusedBorderColor = focusedBorderColor,
+                unfocusedBorderColor = unfocusedBorderColor,
                 errorBorderColor = GoogleRed,
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White
