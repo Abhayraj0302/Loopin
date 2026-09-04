@@ -43,7 +43,7 @@ class ProfileViewModel @Inject constructor(
     private fun logout() {
         _uiState.value = _uiState.value.copy(isLoggingOut = true, showLogoutConfirm = false)
         viewModelScope.launch {
-            authRepository.Logout()
+            authRepository.logout()
             _uiState.value = _uiState.value.copy(isLoggingOut = false, loggedOut = true)
         }
     }

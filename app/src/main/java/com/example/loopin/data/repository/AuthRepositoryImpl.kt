@@ -45,7 +45,7 @@ class AuthRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun Logout(): Result<Unit> {
+    override suspend fun logout(): Result<Unit> {
         return try {
             firebaseAuth.signOut()
             Result.Success(Unit)
@@ -85,7 +85,7 @@ class AuthRepositoryImpl @Inject constructor(
 
     override fun isUserLoggedIn(): Boolean = firebaseAuth.currentUser != null
 
-    override fun oberveAuthState(): Flow<User?> = callbackFlow {
+    override fun observeAuthState(): Flow<User?> = callbackFlow {
         val listener = FirebaseAuth.AuthStateListener { trySend(getCurrentUser()) }
         firebaseAuth.addAuthStateListener(listener)
         awaitClose { firebaseAuth.removeAuthStateListener(listener) }

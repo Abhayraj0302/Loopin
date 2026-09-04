@@ -60,7 +60,6 @@ class LoopInMessagingService : FirebaseMessagingService() {
             } else {
                 "New message received"
             }
-
             showNotification(title, body, settings.soundEnabled)
         }
     }
@@ -80,6 +79,7 @@ class LoopInMessagingService : FirebaseMessagingService() {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
+
         val pendingIntent = PendingIntent.getActivity(
             this,
             0,

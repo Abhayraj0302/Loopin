@@ -22,10 +22,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.loopin.ui.components.AppTextField
 import com.example.loopin.ui.components.InitialsAvatar
 import com.example.loopin.ui.components.PrimaryButton
 import com.example.loopin.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -35,7 +37,7 @@ fun ChatListScreen(
     modifier: Modifier = Modifier,
     viewModel: ChatListViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         launch {
@@ -75,7 +77,6 @@ private fun ChatListContent(
         ) {
             Spacer(Modifier.height(16.dp))
 
-            // Top bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -105,7 +106,6 @@ private fun ChatListContent(
 
             Spacer(Modifier.height(16.dp))
 
-            // Search bar
             AppTextField(
                 value = uiState.searchQuery,
                 onValueChange = { onEvent(ChatListEvent.SearchQueryChanged(it)) },
@@ -313,7 +313,17 @@ private fun ChatRow(
         }
     }
     val otherUid = item.chat.otherParticipant(currentUserId)
-    val isTyping = item.chat.isTyping(otherUid)
+    
+    var isTyping by remember { mutableStateOf(item.chat.isTyping(otherUid)) }
+    
+    LaunchedEffect(item.chat.typingUsers) {
+        while (true) {
+            isTyping = item.chat.isTyping(otherUid)
+            if (!isTyping) break
+            delay(1000)
+        }
+    }
+
     val lastMessageText = formatLastMessage(item.chat, currentUserId)
     val userClearedAt = item.chat.clearedAtFor(currentUserId)
     val displayUnreadCount = if (userClearedAt > 0L && item.chat.lastMessageTimestamp <= userClearedAt) 0 else item.unreadCount

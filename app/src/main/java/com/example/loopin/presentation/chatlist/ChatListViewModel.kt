@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -62,19 +63,26 @@ class ChatListViewModel @Inject constructor(
     private fun loadChats() {
         viewModelScope.launch {
             chatRepository.getChats(currentUserId)
+                .map { result ->
+                    if (result is Result.Success<*>) {
+                        @Suppress("UNCHECKED_CAST")
+                        val chats = result.data as List<Chat>
+                        chats.filter { chat ->
+                            val hiddenAt = chat.hiddenAtFor(currentUserId)
+                            hiddenAt == 0L || chat.lastMessageTimestamp > hiddenAt
+                        }
+                    } else result
+                }
+                .distinctUntilChanged()
                 .flatMapLatest { result ->
                     when (result) {
                         is Result.Loading -> flowOf(ChatsWithUsers(isLoading = true))
                         is Result.Error -> flowOf(
                             ChatsWithUsers(error = result.exception.message ?: "Something went wrong")
                         )
-                        is Result.Success<*> -> {
+                        else -> {
                             @Suppress("UNCHECKED_CAST")
-                            val chats = result.data as List<Chat>
-                            val visibleChats = chats.filter { chat ->
-                                val hiddenAt = chat.hiddenAtFor(currentUserId)
-                                hiddenAt == 0L || chat.lastMessageTimestamp > hiddenAt
-                            }
+                            val visibleChats = result as List<Chat>
                             if (visibleChats.isEmpty()) {
                                 flowOf(ChatsWithUsers(items = emptyList()))
                             } else {

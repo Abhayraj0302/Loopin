@@ -175,4 +175,14 @@ class ChatDetailViewModel @Inject constructor(
             }
         }
     }
+
+    override fun onCleared() {
+        if (chatId.isNotBlank() && currentUserId.isNotBlank()) {
+            // Use a separate launch to ensure it finishes even as scope starts cancelling
+            viewModelScope.launch {
+                chatRepository.setTyping(chatId, currentUserId, false)
+            }
+        }
+        super.onCleared()
+    }
 }
