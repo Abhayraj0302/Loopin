@@ -13,9 +13,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.loopin.data.local.NotificationSettings
 import com.example.loopin.ui.theme.*
+import androidx.compose.ui.tooling.preview.Preview
 
 @Composable
 fun NotificationsScreen(
@@ -25,6 +27,25 @@ fun NotificationsScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
+    NotificationsContent(
+        settings = settings,
+        onPushEnabledChange = viewModel::setPushEnabled,
+        onMessagePreviewEnabledChange = viewModel::setMessagePreviewEnabled,
+        onSoundEnabledChange = viewModel::setSoundEnabled,
+        onBackClick = onBackClick,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun NotificationsContent(
+    settings: NotificationSettings,
+    onPushEnabledChange: (Boolean) -> Unit,
+    onMessagePreviewEnabledChange: (Boolean) -> Unit,
+    onSoundEnabledChange: (Boolean) -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -52,14 +73,14 @@ fun NotificationsScreen(
                 title = "Push Notifications",
                 subtitle = "Get notified when you receive a new message",
                 checked = settings.pushEnabled,
-                onCheckedChange = viewModel::setPushEnabled
+                onCheckedChange = onPushEnabledChange
             )
             HorizontalDivider(color = DividerSubtle, thickness = 0.5.dp)
             NotificationToggleRow(
                 title = "Message Previews",
                 subtitle = "Show the message text inside notifications",
                 checked = settings.messagePreviewEnabled,
-                onCheckedChange = viewModel::setMessagePreviewEnabled,
+                onCheckedChange = onMessagePreviewEnabledChange,
                 enabled = settings.pushEnabled
             )
             HorizontalDivider(color = DividerSubtle, thickness = 0.5.dp)
@@ -67,16 +88,34 @@ fun NotificationsScreen(
                 title = "Sound",
                 subtitle = "Play a sound for incoming messages",
                 checked = settings.soundEnabled,
-                onCheckedChange = viewModel::setSoundEnabled,
+                onCheckedChange = onSoundEnabledChange,
                 enabled = settings.pushEnabled
             )
         }
 
         Spacer(Modifier.height(16.dp))
         Text(
-            "These preferences are saved on this device and apply the next time push notifications are sent.",
+            "These preferences are saved on this device.",
             color = TextMuted,
             fontSize = 12.sp
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun NotificationsScreenPreview() {
+    LoopInTheme {
+        NotificationsContent(
+            settings = NotificationSettings(
+                pushEnabled = true,
+                messagePreviewEnabled = true,
+                soundEnabled = true
+            ),
+            onPushEnabledChange = {},
+            onMessagePreviewEnabledChange = {},
+            onSoundEnabledChange = {},
+            onBackClick = {}
         )
     }
 }

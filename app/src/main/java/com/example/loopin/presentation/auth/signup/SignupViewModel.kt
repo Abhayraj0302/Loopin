@@ -1,8 +1,10 @@
 package com.example.loopin.presentation.auth.signup
 
+import com.example.loopin.core.util.UsernameRules
 import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.loopin.core.common.DispatcherProvider
 import com.example.loopin.core.common.Result
 import com.example.loopin.domain.model.User
 import com.example.loopin.domain.repository.AuthRepository
@@ -15,12 +17,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-private val USERNAME_REGEX = "^[a-z0-9][a-z0-9._]{2,19}$".toRegex()
 
 @HiltViewModel
 class SignupViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val dispatcherProvider: DispatcherProvider
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SignupUiState())
@@ -78,9 +80,9 @@ class SignupViewModel @Inject constructor(
             return
         }
 
-        if (!lower.matches(USERNAME_REGEX)) {
+        if (!UsernameRules.isValid(lower)) {
             _uiState.value = _uiState.value.copy(
-                usernameError = "Username must be 3-20 chars: letters, numbers, dots, underscores, starting with letter/number",
+                usernameError = UsernameRules.FORMAT_HINT,
                 isUsernameAvailable = false
             )
             return
@@ -115,6 +117,7 @@ class SignupViewModel @Inject constructor(
     }
 
     private fun signup() {
+        if (_uiState.value.isLoading) return
         val name = _uiState.value.name.trim()
         val username = _uiState.value.username.trim()
         val email = _uiState.value.email.trim()
@@ -133,8 +136,8 @@ class SignupViewModel @Inject constructor(
 
         if (username.isBlank()) {
             usernameError = "Username cannot be empty"
-        } else if (!username.lowercase().matches(USERNAME_REGEX)) {
-            usernameError = "Username must be 3-20 chars: letters, numbers, dots, underscores, starting with letter/number"
+        } else if (!UsernameRules.isValid(username)) {
+            usernameError = UsernameRules.FORMAT_HINT
         } else if (_uiState.value.isUsernameAvailable != true) {
             usernameError = _uiState.value.usernameError ?: "Username is not available"
         }
@@ -181,22 +184,28 @@ class SignupViewModel @Inject constructor(
                 is Result.Success<*> -> {
                     val currentUser = authRepository.getCurrentUser()
                     if (currentUser != null) {
-                        userRepository.createOrUpdateUserProfile(
-                            User(
-                                uid = currentUser.uid,
-                                name = name,
-                                email = email.trim().lowercase(),
-                                username = username
-                            )
+                        // The username is written together with its reservation, so two
+                        // people can never end up with the same handle.
+                        val profileResult = userRepository.createOrUpdateUserProfile(
+                            User(uid = currentUser.uid, name = name, createdAt = currentUser.createdAt)
                         )
-                        val reserveResult = userRepository.reserveUsername(currentUser.uid, username)
-                        if (reserveResult is Result.Error) {
+                        val setupResult = if (profileResult is Result.Error) {
+                            profileResult
+                        } else {
+                            userRepository.reserveUsername(currentUser.uid, username)
+                        }
+                        if (setupResult is Result.Error) {
+                            // Roll back so a half-created account isn't left behind.
+                            userRepository.deleteUserProfile(currentUser.uid)
                             authRepository.deleteCurrentUser()
+                            val taken = setupResult.exception.message
+                                ?.contains("taken", ignoreCase = true) == true
                             _uiState.value = _uiState.value.copy(
                                 isLoading = false,
                                 isSignUpSuccessful = false,
-                                usernameError = "That username was just taken — try another",
-                                isUsernameAvailable = false
+                                usernameError = if (taken) "That username was just taken — try another" else null,
+                                isUsernameAvailable = if (taken) false else _uiState.value.isUsernameAvailable,
+                                emailError = if (taken) null else "Couldn't finish creating your account. Please try again."
                             )
                             return@launch
                         }

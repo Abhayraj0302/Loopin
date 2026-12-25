@@ -1,7 +1,14 @@
 package com.example.loopin.presentation.profile.editprofile
 
+import com.example.loopin.core.util.UsernameRules
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
+import com.example.loopin.domain.model.MAX_ABOUT_LENGTH
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.viewModelScope
+import com.example.loopin.core.common.DispatcherProvider
 import com.example.loopin.core.common.Result
 import com.example.loopin.domain.repository.AuthRepository
 import com.example.loopin.domain.repository.UserRepository
@@ -13,12 +20,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-private val USERNAME_REGEX = "^[a-z0-9][a-z0-9._]{2,19}$".toRegex()
 
 @HiltViewModel
 class EditProfileViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val dispatcherProvider: DispatcherProvider,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EditProfileUiState())
@@ -36,6 +44,7 @@ class EditProfileViewModel @Inject constructor(
     private fun loadProfile() {
         val currentAuth = authRepository.getCurrentUser()
         _uiState.value = _uiState.value.copy(
+            uid = currentUserId,
             name = currentAuth?.name.orEmpty(),
             email = currentAuth?.email.orEmpty()
         )
@@ -46,7 +55,10 @@ class EditProfileViewModel @Inject constructor(
                     val user = result.data
                     _uiState.value = _uiState.value.copy(
                         username = user?.username.orEmpty(),
-                        initialUsername = user?.username.orEmpty()
+                        initialUsername = user?.username.orEmpty(),
+                        about = user?.about.orEmpty(),
+                        initialAbout = user?.about.orEmpty(),
+                        photoVersion = user?.photoVersion ?: 0L
                     )
                 }
                 else -> {}
@@ -61,8 +73,53 @@ class EditProfileViewModel @Inject constructor(
 
             is EditProfileEvent.UsernameChanged -> onUsernameChanged(event.username)
 
+            is EditProfileEvent.AboutChanged ->
+                _uiState.value = _uiState.value.copy(about = event.about.take(MAX_ABOUT_LENGTH))
+
+            is EditProfileEvent.PhotoPicked -> savePhoto(event.uri)
+
+            is EditProfileEvent.RemovePhotoClicked -> removePhoto()
+
             is EditProfileEvent.SaveClicked -> save()
         }
+    }
+
+    // The photo is saved as soon as it is picked, separately from the Save button.
+
+    private fun savePhoto(uri: Uri) {
+        if (_uiState.value.isSavingPhoto) return
+        _uiState.value = _uiState.value.copy(isSavingPhoto = true, error = null)
+        viewModelScope.launch {
+            val bytes = withContext(dispatcherProvider.io) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
+            val result = if (bytes == null) {
+                Result.Error(IllegalArgumentException("This image couldn't be read. Try a different one."))
+            } else {
+                userRepository.setProfilePhoto(currentUserId, bytes)
+            }
+            finishPhotoChange(result, "Couldn't save your photo")
+        }
+    }
+
+    private fun removePhoto() {
+        if (_uiState.value.isSavingPhoto || _uiState.value.photoVersion == 0L) return
+        _uiState.value = _uiState.value.copy(isSavingPhoto = true, error = null)
+        viewModelScope.launch {
+            finishPhotoChange(userRepository.removeProfilePhoto(currentUserId), "Couldn't remove your photo")
+        }
+    }
+
+    private suspend fun finishPhotoChange(result: Result<Unit>, fallbackError: String) {
+        if (result is Result.Error) {
+            _uiState.value = _uiState.value.copy(
+                isSavingPhoto = false,
+                error = result.exception.message ?: fallbackError
+            )
+            return
+        }
+        val version = (userRepository.getUserById(currentUserId) as? Result.Success)?.data?.photoVersion ?: 0L
+        _uiState.value = _uiState.value.copy(isSavingPhoto = false, photoVersion = version)
     }
 
     private fun onUsernameChanged(username: String) {
@@ -73,7 +130,7 @@ class EditProfileViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             username = username,
             usernameError = null,
-            isUsernameAvailable = if (lower == _uiState.value.initialUsername.lowercase()) null else _uiState.value.isUsernameAvailable,
+            isUsernameAvailable = null,
             isCheckingUsername = false
         )
 
@@ -81,9 +138,9 @@ class EditProfileViewModel @Inject constructor(
             return
         }
 
-        if (!lower.matches(USERNAME_REGEX)) {
+        if (!UsernameRules.isValid(lower)) {
             _uiState.value = _uiState.value.copy(
-                usernameError = "Username must be 3-20 chars: letters, numbers, dots, underscores, starting with letter/number",
+                usernameError = UsernameRules.FORMAT_HINT,
                 isUsernameAvailable = false
             )
             return
@@ -116,6 +173,7 @@ class EditProfileViewModel @Inject constructor(
     }
 
     private fun save() {
+        if (_uiState.value.isLoading) return
         val name = _uiState.value.name.trim()
         val username = _uiState.value.username.trim()
         val initialUsername = _uiState.value.initialUsername
@@ -160,6 +218,18 @@ class EditProfileViewModel @Inject constructor(
                     error = authResult.exception.message ?: "Couldn't update your name"
                 )
                 return@launch
+            }
+
+            val about = _uiState.value.about.trim()
+            if (about != _uiState.value.initialAbout) {
+                val aboutResult = userRepository.updateAbout(currentUserId, about)
+                if (aboutResult is Result.Error) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = aboutResult.exception.message ?: "Couldn't update your about line"
+                    )
+                    return@launch
+                }
             }
 
             when (val result = userRepository.updateName(currentUserId, name)) {

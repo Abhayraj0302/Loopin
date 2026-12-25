@@ -10,7 +10,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
+
+private const val STARTUP_TIMEOUT_MILLIS = 5_000L
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
@@ -38,19 +41,23 @@ class MainViewModel @Inject constructor(
                 return@launch
             }
 
-            when (val result = userRepository.getUserById(currentUser.uid)) {
-                is Result.Success -> {
-                    val user = result.data
-                    if (user?.username.isNullOrBlank()) {
-                        _startDestination.value = Routes.USERNAME_SETUP.route
-                    } else {
-                        _startDestination.value = Routes.CHATLIST.route
-                    }
-                }
-                else -> {
-                    _startDestination.value = Routes.CHATLIST.route
-                }
+            // A returning user's profile is already on the device, so the app can open
+            // straight away instead of waiting on the network at every launch.
+            if (!userRepository.getCachedUser(currentUser.uid)?.username.isNullOrBlank()) {
+                _startDestination.value = Routes.CHATLIST.route
+                return@launch
             }
+
+            val result = withTimeoutOrNull(STARTUP_TIMEOUT_MILLIS) {
+                userRepository.getUserById(currentUser.uid)
+            }
+            _startDestination.value =
+                if (result is Result.Success && result.data?.username.isNullOrBlank()) {
+                    Routes.USERNAME_SETUP.route
+                } else {
+                    // Offline or slow: let the user in; their cached chats still work.
+                    Routes.CHATLIST.route
+                }
         }
     }
 }

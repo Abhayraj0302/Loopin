@@ -6,13 +6,19 @@ import com.example.loopin.domain.model.User
 data class ChatListItem(
     val chat: Chat,
     val otherUser: User?,
-    val unreadCount: Int = 0
+    val unreadCount: Int = 0,
+    val isOnline: Boolean = false
 )
 
 data class ChatListUiState(
     val items: List<ChatListItem> = emptyList(),
     val currentUser: User? = null,
-    val isLoading: Boolean = false,
+    val currentUserId: String = "",
+    val isLoading: Boolean = true,
+    val isOffline: Boolean = false,
+    /** The chat list itself failed to load. */
+    val loadError: String? = null,
+    /** A one-off failure (for example deleting a chat) to show briefly. */
     val error: String? = null,
     val searchQuery: String = "",
     val newChatUsername: String = "",
@@ -24,11 +30,11 @@ data class ChatListUiState(
         get() = if (searchQuery.isBlank()) {
             items
         } else {
+            val query = searchQuery.trim().removePrefix("@")
             items.filter { item ->
-                val name = item.otherUser?.name.orEmpty()
-                val lastMessage = item.chat.lastMessage
-                name.contains(searchQuery, ignoreCase = true) ||
-                        lastMessage.contains(searchQuery, ignoreCase = true)
+                item.otherUser?.name.orEmpty().contains(query, ignoreCase = true) ||
+                    item.otherUser?.username.orEmpty().contains(query, ignoreCase = true) ||
+                    item.chat.lastMessage.contains(query, ignoreCase = true)
             }
         }
 }

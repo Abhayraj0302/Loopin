@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -42,7 +44,9 @@ fun AppTextField(
     shape: Shape = RoundedCornerShape(12.dp),
     containerColor: Color = Surface2,
     focusedBorderColor: Color = OrangePrimary,
-    unfocusedBorderColor: Color = Border
+    unfocusedBorderColor: Color = Border,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         if (!label.isNullOrBlank()) {
@@ -71,6 +75,8 @@ fun AppTextField(
             trailingIcon = trailingIcon,
             isError = isError,
             readOnly = readOnly,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
             shape = shape,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = containerColor,
@@ -80,7 +86,9 @@ fun AppTextField(
                 unfocusedBorderColor = unfocusedBorderColor,
                 errorBorderColor = GoogleRed,
                 focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
+                unfocusedTextColor = Color.White,
+                errorTextColor = Color.White,
+                cursorColor = OrangePrimary
             ),
             singleLine = true
         )

@@ -3,6 +3,7 @@ package com.example.loopin.presentation.auth.login
 import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.loopin.core.common.DispatcherProvider
 import com.example.loopin.core.common.Result
 import com.example.loopin.domain.repository.AuthRepository
 import com.example.loopin.domain.repository.UserRepository
@@ -16,6 +17,7 @@ import javax.inject.Inject
 class LoginViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val userRepository: UserRepository,
+    private val dispatcherProvider: DispatcherProvider
 ): ViewModel() {
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState = _uiState.asStateFlow()
@@ -59,8 +61,9 @@ class LoginViewModel @Inject constructor(
     }
 
     private fun login() {
+        if (_uiState.value.isLoading) return
         val email = _uiState.value.email.trim()
-        val password = _uiState.value.password.trim()
+        val password = _uiState.value.password
 
         var emailError: String? = null
         var passwordError: String? = null
@@ -130,6 +133,7 @@ class LoginViewModel @Inject constructor(
     }
 
     private fun sendResetEmail() {
+        if (_uiState.value.isSendingReset) return
         val email = _uiState.value.resetEmail.trim()
         if (email.isBlank()) {
             _uiState.value = _uiState.value.copy(resetEmailError = "Email cannot be empty")
@@ -143,23 +147,15 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 resetEmailError = null,
-                resetEmailSent = false
+                resetEmailSent = false,
+                isSendingReset = true
             )
-            when (val result = authRepository.sendPasswordResetEmail(email)) {
-                is Result.Success<*> -> {
-                    _uiState.value = _uiState.value.copy(
-                        resetEmailSent = true,
-                        resetEmailError = null
-                    )
-                }
-                is Result.Error -> {
-                    _uiState.value = _uiState.value.copy(
-                        resetEmailSent = false,
-                        resetEmailError = result.exception.message ?: "Failed to send reset email"
-                    )
-                }
-                else -> {}
-            }
+            val result = authRepository.sendPasswordResetEmail(email)
+            _uiState.value = _uiState.value.copy(
+                isSendingReset = false,
+                resetEmailSent = result is Result.Success,
+                resetEmailError = (result as? Result.Error)?.exception?.message
+            )
         }
     }
 }

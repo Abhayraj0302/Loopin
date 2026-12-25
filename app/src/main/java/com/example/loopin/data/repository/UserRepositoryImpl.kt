@@ -1,60 +1,83 @@
 package com.example.loopin.data.repository
 
+import com.example.loopin.core.util.UsernameRules
+import android.util.Log
+import android.util.LruCache
+import com.example.loopin.core.util.AvatarEncoder
+import com.example.loopin.domain.model.MAX_ABOUT_LENGTH
+import com.example.loopin.domain.model.MAX_NAME_LENGTH
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.withContext
+import java.util.Date
+import java.util.concurrent.ConcurrentHashMap
+import com.example.loopin.core.common.DispatcherProvider
 import com.example.loopin.core.common.Result
+import com.example.loopin.data.remote.toUser
 import com.example.loopin.domain.model.User
 import com.example.loopin.domain.repository.UserRepository
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 
+private const val TAG = "UserRepository"
 private const val USERS_COLLECTION = "users"
 private const val USERNAMES_COLLECTION = "usernames"
-private val USERNAME_REGEX = "^[a-z0-9][a-z0-9._]{2,19}$".toRegex()
+private const val PHOTOS_COLLECTION = "userPhotos"
+private const val PHOTO_CACHE_ENTRIES = 64
+private const val USERNAME_TAKEN = "Username already taken"
 
 class UserRepositoryImpl @Inject constructor(
-    private val firestore: FirebaseFirestore
+    private val firestore: FirebaseFirestore,
+    private val dispatcherProvider: DispatcherProvider
 ) : UserRepository {
+
+    private val recentUsers = ConcurrentHashMap<String, User>()
+    private val photoCache = LruCache<String, Pair<Long, String>>(PHOTO_CACHE_ENTRIES)
+
+    private val callbackExecutor = dispatcherProvider.default.asExecutor()
 
     private fun usersRef() = firestore.collection(USERS_COLLECTION)
     private fun usernamesRef() = firestore.collection(USERNAMES_COLLECTION)
+    private fun photosRef() = firestore.collection(PHOTOS_COLLECTION)
 
-    override suspend fun createOrUpdateUserProfile(user: User): Result<Unit> {
-        return try {
-            val normalizedUser = user.copy(email = user.email.trim().lowercase())
-            val docRef = usersRef().document(normalizedUser.uid)
-            val existing = docRef.get().await()
-            if (existing.exists()) {
-                val updateMap = mutableMapOf<String, Any>(
-                    "uid" to normalizedUser.uid,
-                    "email" to normalizedUser.email
-                )
-                val existingName = existing.getString("name")
-                if (normalizedUser.name.isNotBlank()) {
-                    updateMap["name"] = normalizedUser.name
-                } else if (!existingName.isNullOrBlank()) {
-                    updateMap["name"] = existingName
-                }
-                docRef.set(updateMap, com.google.firebase.firestore.SetOptions.merge()).await()
-            } else {
-                docRef.set(normalizedUser).await()
-            }
-            Result.Success(Unit)
-        } catch (e: Exception) {
-            Result.Error(e)
-        }
+    /**
+     * Creates the profile or refreshes its name. The username is deliberately not written
+     * here: it can only be set together with its reservation, in [reserveUsername].
+     */
+    override suspend fun createOrUpdateUserProfile(user: User): Result<Unit> = runCatchingResult {
+        val fields = mutableMapOf<String, Any>("uid" to user.uid)
+        if (user.name.isNotBlank()) fields["name"] = user.name.trim().take(MAX_NAME_LENGTH)
+        // The same value every time, so re-saving it on each login changes nothing.
+        if (user.createdAt > 0L) fields["createdAt"] = Timestamp(Date(user.createdAt))
+        usersRef().document(user.uid).set(fields, SetOptions.merge()).await()
     }
 
-    override suspend fun getUserById(uid: String): Result<User?> {
+    override suspend fun deleteUserProfile(uid: String): Result<Unit> = runCatchingResult {
+        if (uid.isBlank()) return@runCatchingResult
+        usersRef().document(uid).delete().await()
+    }
+
+    override suspend fun getUserById(uid: String): Result<User?> = runCatchingResult {
+        if (uid.isBlank()) null else usersRef().document(uid).get().await().toUser()
+    }
+
+    override suspend fun getCachedUser(uid: String): User? {
+        if (uid.isBlank()) return null
         return try {
-            if (uid.isBlank()) return Result.Success(null)
-            val snapshot = usersRef().document(uid).get().await()
-            Result.Success(snapshot.toObject(User::class.java))
+            usersRef().document(uid).get(Source.CACHE).await().toUser()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Result.Error(e)
+            null
         }
     }
 
@@ -65,123 +88,136 @@ class UserRepositoryImpl @Inject constructor(
             return@callbackFlow
         }
         val subscription = usersRef().document(uid)
-            .addSnapshotListener { snapshot, error ->
+            .addSnapshotListener(callbackExecutor) { snapshot, error ->
                 if (error != null) {
+                    Log.e(TAG, "observeUser listener failed (${error.code})", error)
                     trySend(null)
                     return@addSnapshotListener
                 }
-                trySend(snapshot?.toObject(User::class.java))
+                val user = snapshot?.toUser()
+                if (user != null) recentUsers[uid] = user
+                trySend(user)
             }
         awaitClose { subscription.remove() }
     }
 
-    override suspend fun findUserByEmail(email: String): Result<User?> {
-        return try {
-            val query = usersRef()
-                .whereEqualTo("email", email.trim().lowercase())
-                .limit(1)
-                .get()
-                .await()
-            val user = query.documents.firstOrNull()?.toObject(User::class.java)
-            Result.Success(user)
-        } catch (e: Exception) {
-            Result.Error(e)
-        }
-    }
-
-    override suspend fun setOnlineStatus(uid: String, isOnline: Boolean): Result<Unit> {
-        return try {
-            if (uid.isBlank()) return Result.Success(Unit)
+    override suspend fun setOnlineStatus(uid: String, isOnline: Boolean): Result<Unit> =
+        runCatchingResult {
+            if (uid.isBlank()) return@runCatchingResult
             usersRef().document(uid).set(
                 mapOf(
                     "isOnline" to isOnline,
-                    "lastSeen" to System.currentTimeMillis()
+                    "lastSeen" to FieldValue.serverTimestamp()
                 ),
-                com.google.firebase.firestore.SetOptions.merge()
+                SetOptions.merge()
             ).await()
-            Result.Success(Unit)
+        }
+
+    override suspend fun updateName(uid: String, name: String): Result<Unit> = runCatchingResult {
+        usersRef().document(uid)
+            .set(mapOf("name" to name.trim().take(MAX_NAME_LENGTH)), SetOptions.merge())
+            .await()
+    }
+
+    override fun peekUser(uid: String): User? = recentUsers[uid]
+
+    override suspend fun updateAbout(uid: String, about: String): Result<Unit> = runCatchingResult {
+        usersRef().document(uid)
+            .set(mapOf("about" to about.trim().take(MAX_ABOUT_LENGTH)), SetOptions.merge())
+            .await()
+    }
+
+    // ── Profile photo ───────────────────────────────────────────────────────────────
+    // The picture lives in its own document. The profile only carries a version number, so
+    // the frequent presence updates on a profile don't re-download the picture every time.
+
+    override suspend fun setProfilePhoto(uid: String, imageBytes: ByteArray): Result<Unit> =
+        runCatchingResult {
+            val base64 = withContext(dispatcherProvider.default) { AvatarEncoder.encode(imageBytes) }
+                ?: throw IllegalArgumentException("This image couldn't be read. Try a different one.")
+            val version = System.currentTimeMillis()
+            firestore.batch()
+                .set(photosRef().document(uid), mapOf("photo" to base64, "updatedAt" to version))
+                .set(usersRef().document(uid), mapOf("photoVersion" to version), SetOptions.merge())
+                .commit()
+                .await()
+            photoCache.put(uid, version to base64)
+        }
+
+    override suspend fun removeProfilePhoto(uid: String): Result<Unit> = runCatchingResult {
+        firestore.batch()
+            .delete(photosRef().document(uid))
+            .set(usersRef().document(uid), mapOf("photoVersion" to 0L), SetOptions.merge())
+            .commit()
+            .await()
+        photoCache.remove(uid)
+    }
+
+    override suspend fun getProfilePhoto(uid: String, version: Long): String? {
+        if (uid.isBlank() || version <= 0L) return null
+        photoCache.get(uid)?.let { (cachedVersion, photo) -> if (cachedVersion == version) return photo }
+
+        val ref = photosRef().document(uid)
+        return try {
+            // The copy on disk is used when it is the wanted version; otherwise ask the server.
+            val cached = runCatching { ref.get(Source.CACHE).await() }.getOrNull()
+                ?.takeIf { it.exists() && it.getLong("updatedAt") == version }
+            val snapshot = cached ?: ref.get().await()
+            snapshot.getString("photo")?.takeIf { it.isNotBlank() }?.also {
+                photoCache.put(uid, (snapshot.getLong("updatedAt") ?: version) to it)
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Result.Error(e)
+            Log.w(TAG, "Couldn't load profile photo", e)
+            null
         }
     }
 
-    override suspend fun updateName(uid: String, name: String): Result<Unit> {
-        return try {
-            usersRef().document(uid).set(
-                mapOf("name" to name),
-                com.google.firebase.firestore.SetOptions.merge()
-            ).await()
-            Result.Success(Unit)
-        } catch (e: Exception) {
-            Result.Error(e)
+    override suspend fun deleteAccountData(uid: String, username: String): Result<Unit> =
+        runCatchingResult {
+            require(uid.isNotBlank()) { "Missing user" }
+            val batch = firestore.batch()
+                .delete(usersRef().document(uid))
+                .delete(photosRef().document(uid))
+            val lower = UsernameRules.normalize(username)
+            if (UsernameRules.isValid(lower)) batch.delete(usernamesRef().document(lower))
+            batch.commit().await()
+            recentUsers.remove(uid)
+            photoCache.remove(uid)
         }
-    }
 
-    override suspend fun setFcmToken(uid: String, token: String): Result<Unit> {
-        return try {
-            if (uid.isBlank()) return Result.Success(Unit)
-            usersRef().document(uid).set(
-                mapOf("fcmToken" to token),
-                com.google.firebase.firestore.SetOptions.merge()
-            ).await()
-            Result.Success(Unit)
-        } catch (e: Exception) {
-            Result.Error(e)
-        }
-    }
-
-    override suspend fun isUsernameAvailable(username: String): Result<Boolean> {
-        return try {
-            val lower = username.trim().lowercase()
-            if (!lower.matches(USERNAME_REGEX)) return Result.Success(false)
-            val exists = usernamesRef().document(lower).get().await().exists()
-            Result.Success(!exists)
-        } catch (e: Exception) {
-            Result.Error(e)
-        }
+    override suspend fun isUsernameAvailable(username: String): Result<Boolean> = runCatchingResult {
+        val lower = username.trim().lowercase()
+        UsernameRules.isValid(lower) && !usernamesRef().document(lower).get().await().exists()
     }
 
     override suspend fun reserveUsername(uid: String, username: String): Result<Unit> {
         val trimmed = username.trim()
         val lower = trimmed.lowercase()
-        if (!lower.matches(USERNAME_REGEX)) {
+        if (!UsernameRules.isValid(lower)) {
             return Result.Error(Exception("Invalid username format"))
         }
 
-        return try {
+        return runUsernameTransaction {
             firestore.runTransaction { transaction ->
                 val usernameRef = usernamesRef().document(lower)
-                if (transaction.get(usernameRef).exists()) {
-                    throw FirebaseFirestoreException(
-                        "Username already taken",
-                        FirebaseFirestoreException.Code.ABORTED
-                    )
-                }
+                if (transaction.get(usernameRef).exists()) throw usernameTaken()
                 transaction.set(usernameRef, mapOf("uid" to uid))
-                transaction.update(usersRef().document(uid), "username", trimmed)
+                transaction.set(
+                    usersRef().document(uid),
+                    mapOf("username" to trimmed),
+                    SetOptions.merge()
+                )
             }.await()
-            Result.Success(Unit)
-        } catch (e: FirebaseFirestoreException) {
-            if (e.code == FirebaseFirestoreException.Code.ABORTED) {
-                Result.Error(Exception("Username already taken"))
-            } else {
-                Result.Error(e)
-            }
-        } catch (e: Exception) {
-            Result.Error(e)
         }
     }
 
-    override suspend fun findUserByUsername(username: String): Result<User?> {
-        return try {
-            val lower = username.trim().lowercase()
-            val usernameDoc = usernamesRef().document(lower).get().await()
-            if (!usernameDoc.exists()) return Result.Success(null)
-            val uid = usernameDoc.getString("uid") ?: return Result.Success(null)
-            getUserById(uid)
-        } catch (e: Exception) {
-            Result.Error(e)
-        }
+    override suspend fun findUserByUsername(username: String): Result<User?> = runCatchingResult {
+        val lower = username.trim().lowercase()
+        if (lower.isEmpty() || lower.contains('/')) return@runCatchingResult null
+        val uid = usernamesRef().document(lower).get().await().getString("uid")
+        if (uid.isNullOrBlank()) null else usersRef().document(uid).get().await().toUser()
     }
 
     override suspend fun changeUsername(
@@ -193,36 +229,45 @@ class UserRepositoryImpl @Inject constructor(
         val lowerNew = trimmedNew.lowercase()
         val lowerOld = oldUsername?.trim()?.lowercase()
 
-        if (!lowerNew.matches(USERNAME_REGEX)) {
+        if (!UsernameRules.isValid(lowerNew)) {
             return Result.Error(Exception("Invalid username format"))
         }
         if (lowerNew == lowerOld) return Result.Success(Unit)
 
-        return try {
+        return runUsernameTransaction {
             firestore.runTransaction { transaction ->
                 val newUsernameRef = usernamesRef().document(lowerNew)
-                if (transaction.get(newUsernameRef).exists()) {
-                    throw FirebaseFirestoreException(
-                        "Username already taken",
-                        FirebaseFirestoreException.Code.ABORTED
-                    )
-                }
+                if (transaction.get(newUsernameRef).exists()) throw usernameTaken()
 
                 if (!lowerOld.isNullOrBlank()) {
                     transaction.delete(usernamesRef().document(lowerOld))
                 }
                 transaction.set(newUsernameRef, mapOf("uid" to uid))
-                transaction.update(usersRef().document(uid), "username", trimmedNew)
+                transaction.set(
+                    usersRef().document(uid),
+                    mapOf("username" to trimmedNew),
+                    SetOptions.merge()
+                )
             }.await()
+        }
+    }
+
+    private fun usernameTaken() =
+        FirebaseFirestoreException(USERNAME_TAKEN, FirebaseFirestoreException.Code.ABORTED)
+
+    private inline fun runUsernameTransaction(block: () -> Unit): Result<Unit> =
+        try {
+            block()
             Result.Success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: FirebaseFirestoreException) {
             if (e.code == FirebaseFirestoreException.Code.ABORTED) {
-                Result.Error(Exception("Username already taken"))
+                Result.Error(Exception(USERNAME_TAKEN))
             } else {
                 Result.Error(e)
             }
         } catch (e: Exception) {
             Result.Error(e)
         }
-    }
 }

@@ -13,5 +13,6 @@ data class LoginUiState(
     val showForgotPasswordDialog : Boolean = false,
     val resetEmail : String = "",
     val resetEmailError : String ?= null,
-    val resetEmailSent : Boolean = false
+    val resetEmailSent : Boolean = false,
+    val isSendingReset : Boolean = false
 )

@@ -1,70 +1,88 @@
 package com.example.loopin.core.util
 
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 object DateTimeUtils {
+    private val timeFormatter = DateTimeFormatter.ofPattern("h:mm a")
+    private val dayFormatter = DateTimeFormatter.ofPattern("EEE")
+    private val dateFormatter = DateTimeFormatter.ofPattern("dd/MM/yy")
+    private val monthDayFormatter = DateTimeFormatter.ofPattern("MMMM d")
+    private val monthYearFormatter = DateTimeFormatter.ofPattern("MMMM yyyy")
+    private val fullDateFormatter = DateTimeFormatter.ofPattern("MMMM d, yyyy")
+
     fun formatChatTimestamp(timestamp: Long): String {
         if (timestamp <= 0L) return ""
 
-        val now = Calendar.getInstance()
-        val then = Calendar.getInstance().apply { timeInMillis = timestamp }
+        val now = LocalDateTime.now()
+        val then = LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneId.systemDefault())
 
-        val isSameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
-                now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
-
-        if (isSameDay) {
-            return SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestamp))
+        if (now.toLocalDate() == then.toLocalDate()) {
+            return then.format(timeFormatter)
         }
 
-        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-        val isYesterday = yesterday.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
-                yesterday.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+        val yesterday = now.minusDays(1).toLocalDate()
+        if (then.toLocalDate() == yesterday) return "Yesterday"
 
-        if (isYesterday) return "Yesterday"
-
-        val diffDays = ((now.timeInMillis - then.timeInMillis) / (1000 * 60 * 60 * 24))
-        return if (diffDays in 0..6) {
-            SimpleDateFormat("EEE", Locale.getDefault()).format(Date(timestamp))
-        } else {
-            SimpleDateFormat("dd/MM/yy", Locale.getDefault()).format(Date(timestamp))
+        val daysDiff = ChronoUnit.DAYS.between(then.toLocalDate(), now.toLocalDate())
+        return when {
+            daysDiff in 0..6 -> then.format(dayFormatter)
+            else -> then.format(dateFormatter)
         }
     }
 
     fun formatMessageTime(timestamp: Long): String {
         if (timestamp <= 0L) return ""
-        return SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestamp))
+        val then = LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneId.systemDefault())
+        return then.format(timeFormatter)
     }
 
-    fun formatLastSeen(timestamp: Long): String {
+    fun formatLastSeen(timestamp: Long, now: Long = System.currentTimeMillis()): String {
         if (timestamp <= 0L) return "Offline"
-        return "last seen ${formatChatTimestamp(timestamp)}"
+        if (now - timestamp < 60_000L) return "last seen just now"
+
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val then = LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), zone)
+        val time = then.format(timeFormatter)
+
+        return when (val daysAgo = ChronoUnit.DAYS.between(then.toLocalDate(), today)) {
+            0L -> "last seen today at $time"
+            1L -> "last seen yesterday at $time"
+            in 2..6 -> "last seen ${then.format(dayFormatter)} at $time"
+            else -> if (daysAgo < 0) "last seen at $time" else "last seen ${then.format(dateFormatter)}"
+        }
+    }
+
+    /** "June 2026", for "Joined …" lines; empty when the date is unknown. */
+    fun formatMonthYear(timestamp: Long): String {
+        if (timestamp <= 0L) return ""
+        return LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneId.systemDefault())
+            .format(monthYearFormatter)
     }
 
     fun formatDateHeader(timestamp: Long): String {
         if (timestamp <= 0L) return ""
 
-        val now = Calendar.getInstance()
-        val then = Calendar.getInstance().apply { timeInMillis = timestamp }
+        val now = LocalDateTime.now()
+        val then = LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneId.systemDefault())
 
-        val isSameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
-                now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+        if (now.toLocalDate() == then.toLocalDate()) return "Today"
 
-        if (isSameDay) return "Today"
+        val yesterday = now.minusDays(1).toLocalDate()
+        if (then.toLocalDate() == yesterday) return "Yesterday"
 
-        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-        val isYesterday = yesterday.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
-                yesterday.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
-
-        if (isYesterday) return "Yesterday"
-
-        val format = if (now.get(Calendar.YEAR) == then.get(Calendar.YEAR)) {
-            "MMMM d"
+        val formatter = if (now.year == then.year) {
+            monthDayFormatter
         } else {
-            "MMMM d, yyyy"
+            fullDateFormatter
         }
-        return SimpleDateFormat(format, Locale.getDefault()).format(Date(timestamp))
+        return then.format(formatter)
     }
 }
+/** Day number in the device's time zone, used to tell when two messages fall on different days. */
+fun epochDayOf(timestamp: Long): Long =
+    Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()

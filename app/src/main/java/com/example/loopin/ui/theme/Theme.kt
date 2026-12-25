@@ -1,57 +1,45 @@
 package com.example.loopin.ui.theme
 
-import android.app.Activity
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
+// LoopIn has a single dark, orange-accented look. Material components (dialogs, switches,
+// text fields, progress indicators…) take their colours from here, so they match the
+// brand instead of the phone's wallpaper.
+private val LoopInColorScheme = darkColorScheme(
+    primary = OrangePrimary,
     onPrimary = Color.White,
+    primaryContainer = AvatarBgDark,
+    onPrimaryContainer = OrangeSecondary,
+    secondary = OrangeSecondary,
     onSecondary = Color.White,
+    tertiary = Info,
     onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+    background = BgBase,
+    onBackground = TextPrimary,
+    surface = Surface1,
+    onSurface = TextPrimary,
+    surfaceVariant = Surface2,
+    onSurfaceVariant = TextSecondary,
+    surfaceContainerLowest = BgBase,
+    surfaceContainerLow = BgSecondary,
+    surfaceContainer = CardDefault,
+    surfaceContainerHigh = Surface2,
+    surfaceContainerHighest = Surface3,
+    inverseSurface = TextPrimary,
+    inverseOnSurface = BgBase,
+    error = Error,
+    onError = Color.Black,
+    outline = Border,
+    outlineVariant = DividerSubtle
 )
 
 @Composable
-fun LoopInTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit
-) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
+fun LoopInTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = LoopInColorScheme,
         typography = Typography,
         content = content
     )

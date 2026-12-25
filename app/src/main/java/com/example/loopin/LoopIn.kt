@@ -1,37 +1,55 @@
 package com.example.loopin
 
 import android.app.Application
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ProcessLifecycleOwner
-import com.example.loopin.domain.repository.AuthRepository
+import android.os.StrictMode
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import com.example.loopin.data.presence.PresenceManager
 import com.example.loopin.domain.repository.UserRepository
+import com.example.loopin.ui.components.AvatarPhotoFetcher
+import com.example.loopin.ui.components.AvatarPhotoKeyer
+import com.example.loopin.ui.components.Base64ImageFetcher
 import dagger.hilt.android.HiltAndroidApp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
-class LoopIn : Application() {
+class LoopIn : Application(), ImageLoaderFactory {
 
-    @Inject lateinit var authRepository: AuthRepository
+    @Inject lateinit var presenceManager: PresenceManager
     @Inject lateinit var userRepository: UserRepository
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** The app-wide image loader, taught how to load the two kinds of picture LoopIn stores. */
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            .components {
+                add(AvatarPhotoKeyer())
+                add(AvatarPhotoFetcher.Factory(userRepository))
+                add(Base64ImageFetcher.Factory())
+            }
+            .crossfade(true)
+            .build()
 
     override fun onCreate() {
         super.onCreate()
 
-        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) = setOnline(true)
-            override fun onStop(owner: LifecycleOwner) = setOnline(false)
-        })
-    }
+        if (BuildConfig.DEBUG) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build()
+            )
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder()
+                    .detectLeakedSqlLiteObjects()
+                    .detectLeakedClosableObjects()
+                    .penaltyLog()
+                    .build()
+            )
+        }
 
-    private fun setOnline(online: Boolean) {
-        val uid = authRepository.getCurrentUser()?.uid ?: return
-        appScope.launch { userRepository.setOnlineStatus(uid, online) }
+        presenceManager.start()
     }
 }

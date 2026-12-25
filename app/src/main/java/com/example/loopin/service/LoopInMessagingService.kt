@@ -11,8 +11,6 @@ import androidx.core.app.NotificationCompat
 import com.example.loopin.MainActivity
 import com.example.loopin.R
 import com.example.loopin.data.local.NotificationPreferences
-import com.example.loopin.domain.repository.AuthRepository
-import com.example.loopin.domain.repository.UserRepository
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.AndroidEntryPoint
@@ -29,23 +27,9 @@ private const val CHANNEL_NAME = "Messages"
 class LoopInMessagingService : FirebaseMessagingService() {
 
     @Inject
-    lateinit var userRepository: UserRepository
-
-    @Inject
-    lateinit var authRepository: AuthRepository
-
-    @Inject
     lateinit var notificationPreferences: NotificationPreferences
 
     private val scope = CoroutineScope(Dispatchers.IO)
-
-    override fun onNewToken(token: String) {
-        super.onNewToken(token)
-        val uid = authRepository.getCurrentUser()?.uid ?: return
-        scope.launch {
-            userRepository.setFcmToken(uid, token)
-        }
-    }
 
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         super.onMessageReceived(remoteMessage)

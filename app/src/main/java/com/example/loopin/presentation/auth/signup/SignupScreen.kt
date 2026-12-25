@@ -1,8 +1,6 @@
 package com.example.loopin.presentation.auth.signup
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,29 +11,39 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.loopin.R
 import com.example.loopin.ui.components.AppTextField
+import com.example.loopin.ui.components.BrandHeader
+import com.example.loopin.ui.components.popIn
+import com.example.loopin.ui.components.shakeOnError
+import kotlinx.coroutines.delay
 import com.example.loopin.ui.components.PasswordTextField
 import com.example.loopin.ui.components.PrimaryButton
+import com.example.loopin.ui.components.UsernameField
 import com.example.loopin.ui.theme.BgBase
+import com.example.loopin.ui.theme.LoopInTheme
 import com.example.loopin.ui.theme.OrangePrimary
 import com.example.loopin.ui.theme.TextPrimary
 import com.example.loopin.ui.theme.TextSecondary
@@ -51,8 +59,33 @@ fun SignupScreen(
 
     LaunchedEffect(uiState.isSignUpSuccessful) {
         if (uiState.isSignUpSuccessful) {
+            // Long enough to see the button confirm before the screen changes.
+            delay(450)
             onSignUpSuccess()
         }
+    }
+
+    SignupContent(
+        uiState = uiState,
+        onEvent = viewModel::onEvent,
+        onSignInClick = onSignInClick,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun SignupContent(
+    uiState: SignupUiState,
+    onEvent: (SignupEvent) -> Unit,
+    onSignInClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focusManager = LocalFocusManager.current
+    val next = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+
+    val submit = {
+        focusManager.clearFocus()
+        onEvent(SignupEvent.SignupClicked)
     }
 
     Column(
@@ -63,139 +96,111 @@ fun SignupScreen(
             .navigationBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 24.dp, vertical = 24.dp)
     ) {
         Spacer(modifier = Modifier.height(16.dp))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.align(Alignment.Start)
-        ) {
-            Image(
-                painter = painterResource(R.drawable.loopinlogo),
-                contentDescription = null,
-                modifier = Modifier.size(60.dp)
-            )
-            Text(
-                text = "Loop",
-                color = Color.White,
-                fontSize = 35.sp,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 3.sp
-            )
-            Text(
-                text = "In",
-                color = OrangePrimary,
-                fontSize = 35.sp,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 3.sp
-            )
-        }
+        BrandHeader(modifier = Modifier.popIn())
+
         Spacer(modifier = Modifier.height(36.dp))
 
         Text(
             text = "Create Account 🚀",
             color = TextPrimary,
             fontSize = 28.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.Start)
+            fontWeight = FontWeight.Bold
         )
 
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Sign up to start connecting with\nyour friends.",
+            text = "Sign up to start connecting with your friends.",
             color = TextSecondary,
             fontSize = 15.sp,
-            lineHeight = 20.sp,
-            modifier = Modifier.align(Alignment.Start)
+            lineHeight = 20.sp
         )
 
         Spacer(modifier = Modifier.height(36.dp))
 
         AppTextField(
             value = uiState.name,
-            onValueChange = { viewModel.onEvent(SignupEvent.NameChanged(it)) },
+            onValueChange = { onEvent(SignupEvent.NameChanged(it)) },
             placeholder = "John Doe",
             label = "Full Name",
-            error = uiState.nameError
+            error = uiState.nameError,
+            modifier = Modifier.shakeOnError(uiState.nameError),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Words,
+                imeAction = ImeAction.Next
+            ),
+            keyboardActions = next
         )
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        AppTextField(
+        UsernameField(
             value = uiState.username,
-            onValueChange = { viewModel.onEvent(SignupEvent.UsernameChanged(it)) },
-            placeholder = "johndoe123",
-            label = "Username",
+            onValueChange = { onEvent(SignupEvent.UsernameChanged(it)) },
+            isChecking = uiState.isCheckingUsername,
+            isAvailable = uiState.isUsernameAvailable,
             error = uiState.usernameError,
-            trailingIcon = {
-                if (uiState.isCheckingUsername) {
-                    Text(
-                        text = "Checking...",
-                        color = TextSecondary,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(end = 12.dp)
-                    )
-                } else if (uiState.isUsernameAvailable == true) {
-                    Text(
-                        text = "Available",
-                        color = Color.Green,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(end = 12.dp)
-                    )
-                } else if (uiState.isUsernameAvailable == false && uiState.username.isNotBlank() && uiState.usernameError == "Username already taken") {
-                    Text(
-                        text = "Taken",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(end = 12.dp)
-                    )
-                }
-            }
+            modifier = Modifier.shakeOnError(uiState.usernameError),
+            keyboardActions = next
         )
 
         Spacer(modifier = Modifier.height(16.dp))
 
         AppTextField(
             value = uiState.email,
-            onValueChange = { viewModel.onEvent(SignupEvent.EmailChanged(it)) },
-            placeholder = "Loop-in@gmail.com",
+            onValueChange = { onEvent(SignupEvent.EmailChanged(it)) },
+            placeholder = "you@example.com",
             label = "Email",
-            error = uiState.emailError
+            error = uiState.emailError,
+            modifier = Modifier.shakeOnError(uiState.emailError),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Email,
+                autoCorrectEnabled = false,
+                imeAction = ImeAction.Next
+            ),
+            keyboardActions = next
         )
 
         Spacer(modifier = Modifier.height(16.dp))
 
         PasswordTextField(
             value = uiState.password,
-            onValueChange = { viewModel.onEvent(SignupEvent.PasswordChange(it)) },
+            onValueChange = { onEvent(SignupEvent.PasswordChange(it)) },
             label = "Password",
-            placeholder = "••••••••••",
-            error = uiState.passwordError
+            placeholder = "At least 6 characters",
+            error = uiState.passwordError,
+            modifier = Modifier.shakeOnError(uiState.passwordError),
+            imeAction = ImeAction.Next,
+            keyboardActions = next
         )
+
         Spacer(modifier = Modifier.height(16.dp))
 
         PasswordTextField(
             value = uiState.confirmPassword,
-            onValueChange = { viewModel.onEvent(SignupEvent.ConfirmPasswordChange(it)) },
+            onValueChange = { onEvent(SignupEvent.ConfirmPasswordChange(it)) },
             label = "Confirm Password",
             placeholder = "••••••••••",
-            error = uiState.confirmPasswordError
+            error = uiState.confirmPasswordError,
+            modifier = Modifier.shakeOnError(uiState.confirmPasswordError),
+            imeAction = ImeAction.Done,
+            keyboardActions = KeyboardActions(onDone = { submit() })
         )
 
         Spacer(modifier = Modifier.height(36.dp))
 
         PrimaryButton(
             text = "Sign Up",
-            onClick = { viewModel.onEvent(SignupEvent.SignupClicked) },
-            isLoading = uiState.isLoading
+            onClick = submit,
+            isLoading = uiState.isLoading,
+        isSuccess = uiState.isSignUpSuccessful
         )
 
-        Spacer(modifier = Modifier.height(35.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -203,19 +208,32 @@ fun SignupScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Already have an account? ",
+                text = "Already have an account?",
                 color = TextSecondary,
                 fontSize = 14.sp
             )
-            Text(
-                text = "Sign In",
-                color = OrangePrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.clickable { onSignInClick() }
-            )
+            TextButton(onClick = onSignInClick, enabled = !uiState.isLoading) {
+                Text(
+                    text = "Sign In",
+                    color = OrangePrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(35.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SignupScreenPreview() {
+    LoopInTheme {
+        SignupContent(
+            uiState = SignupUiState(),
+            onEvent = {},
+            onSignInClick = {}
+        )
     }
 }

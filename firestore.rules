@@ -2,34 +2,182 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isAuthenticated() {
+    function signedIn() {
       return request.auth != null;
     }
 
-    match /users/{userId} {
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated() && request.auth.uid == userId;
+    function isSelf(userId) {
+      return signedIn() && request.auth.uid == userId;
     }
 
-    match /usernames {
-      allow read: if true;
-      match /{usernameId} {
-        allow read: if true;
-        allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
-        allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
-        allow update: if false;
-      }
+    // ── Users ────────────────────────────────────────────────────────────────────
+    // Public profile: name, username, about line and presence. Emails are never stored here.
+
+    // True when, once this write (or the transaction it belongs to) is applied,
+    // the username is reserved for the caller in /usernames.
+    function ownsUsername(username) {
+      return getAfter(/databases/$(database)/documents/usernames/$(username.lower())).data.uid
+        == request.auth.uid;
+    }
+
+    function validProfile(userId, data) {
+      return (!('uid' in data) || data.uid == userId)
+        && (!('name' in data) || (data.name is string && data.name.size() <= 60))
+        && (!('about' in data) || (data.about is string && data.about.size() <= 150))
+        && (!('photoVersion' in data) || data.photoVersion is number)
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('isOnline' in data) || data.isOnline is bool);
+    }
+
+    function profileKeys() {
+      return ['uid', 'name', 'username', 'about', 'photoVersion', 'createdAt', 'isOnline', 'lastSeen'];
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn();
+
+      allow create: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(profileKeys())
+        && validProfile(userId, request.resource.data)
+        && (!('username' in request.resource.data) || ownsUsername(request.resource.data.username));
+
+      allow update: if isSelf(userId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(profileKeys())
+        && validProfile(userId, request.resource.data)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['username'])
+            || ownsUsername(request.resource.data.username));
+
+      allow delete: if isSelf(userId);
+    }
+
+    // ── Profile photos ───────────────────────────────────────────────────────────
+    // A small Base64 JPEG per user, kept apart from the profile so presence updates stay light.
+
+    match /userPhotos/{userId} {
+      allow read: if signedIn();
+
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['photo', 'updatedAt'])
+        && request.resource.data.photo is string
+        && request.resource.data.photo.size() <= 150000
+        && request.resource.data.updatedAt is number;
+
+      allow delete: if isSelf(userId);
+    }
+
+    // ── Usernames ────────────────────────────────────────────────────────────────
+    // One document per handle (lowercase) pointing at its owner. Single lookups are open
+    // so availability can be checked during sign-up; listing every handle is not allowed.
+
+    match /usernames/{username} {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if signedIn()
+        && username.matches('^[a-z0-9][a-z0-9._]{2,19}$')
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid;
+
+      allow delete: if signedIn() && (resource == null || resource.data.uid == request.auth.uid);
+      allow update: if false;
+    }
+
+    // ── Chats ────────────────────────────────────────────────────────────────────
+
+    function chatData(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data;
+    }
+
+    function isChatMember(chatId) {
+      return request.auth.uid in chatData(chatId).participants;
+    }
+
+    // While either person has blocked the chat, nobody can send into it.
+    function chatIsOpen(chatId) {
+      return chatData(chatId).get('blockedBy', {}).size() == 0;
     }
 
     match /chats/{chatId} {
-      allow read: if isAuthenticated() && (resource == null || request.auth.uid in resource.data.participants);
-      allow create: if isAuthenticated() && (request.auth.uid in request.resource.data.participants);
-      allow update: if isAuthenticated() && (request.auth.uid in resource.data.participants);
+      // "resource == null" lets a member check whether the chat exists before creating it.
+      allow get: if signedIn() && (resource == null || request.auth.uid in resource.data.participants);
+      allow list: if signedIn() && request.auth.uid in resource.data.participants;
+
+      // Exactly two people, the caller is one of them, and the id is their two uids sorted.
+      allow create: if signedIn()
+        && request.resource.data.participants is list
+        && request.resource.data.participants.size() == 2
+        && request.auth.uid in request.resource.data.participants
+        && request.resource.data.participants[0] < request.resource.data.participants[1]
+        && chatId == request.resource.data.participants[0] + '_' + request.resource.data.participants[1];
+
+      // Members may update the summary and their per-user state, never who is in the chat.
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.participants
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'lastMessage', 'lastMessageTimestamp', 'lastMessageSenderId',
+             'unreadCounts', 'typingUsers', 'clearedAt', 'hiddenAt', 'lastReadAt', 'blockedBy'
+           ])
+        // Each person can only add or remove their own block.
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['blockedBy'])
+            || request.resource.data.get('blockedBy', {})
+                 .diff(resource.data.get('blockedBy', {})).affectedKeys().hasOnly([request.auth.uid]))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastMessage'])
+            || (request.resource.data.lastMessage is string
+                && request.resource.data.lastMessage.size() <= 300));
+
+      allow delete: if false;
 
       match /messages/{messageId} {
-        allow read: if isAuthenticated() && exists(/databases/$(database)/documents/chats/$(chatId)) && (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants);
-        allow create: if isAuthenticated() && request.auth.uid == request.resource.data.senderId && exists(/databases/$(database)/documents/chats/$(chatId)) && (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants);
-        allow update: if isAuthenticated() && exists(/databases/$(database)/documents/chats/$(chatId)) && (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants);
+        allow read: if signedIn() && isChatMember(chatId);
+
+        // Only as yourself, with a server-set time and bounded sizes.
+        allow create: if signedIn()
+          && isChatMember(chatId)
+          && chatIsOpen(chatId)
+          && request.resource.data.keys().hasOnly([
+               'senderId', 'text', 'type', 'mediaUrl', 'mediaWidth', 'mediaHeight', 'timestamp',
+               'replyToId', 'replyToSenderId', 'replyToText'
+             ])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.timestamp == request.time
+          && request.resource.data.type in ['text', 'image']
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 4000
+          && request.resource.data.mediaUrl is string
+          && request.resource.data.mediaUrl.size() <= 600000
+          && request.resource.data.get('replyToId', '') is string
+          && request.resource.data.get('replyToId', '').size() <= 100
+          && request.resource.data.get('replyToSenderId', '') is string
+          && request.resource.data.get('replyToSenderId', '').size() <= 100
+          && request.resource.data.get('replyToText', '') is string
+          && request.resource.data.get('replyToText', '').size() <= 200;
+
+        // Two kinds of change are allowed, and nothing else:
+        //  - either person adds, changes or removes their own reaction;
+        //  - the sender removes the message for everyone, which empties it.
+        allow update: if signedIn()
+          && isChatMember(chatId)
+          && (
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+              && request.resource.data.get('reactions', {})
+                   .diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([request.auth.uid])
+              && (!(request.auth.uid in request.resource.data.get('reactions', {}))
+                  || (request.resource.data.reactions[request.auth.uid] is string
+                      && request.resource.data.reactions[request.auth.uid].size() <= 16))
+            )
+            || (
+              resource.data.senderId == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['text', 'mediaUrl', 'mediaWidth', 'mediaHeight', 'deleted'])
+              && request.resource.data.deleted == true
+              && request.resource.data.text == ''
+              && request.resource.data.mediaUrl == ''
+            )
+          );
+
+        allow delete: if false;
       }
     }
   }

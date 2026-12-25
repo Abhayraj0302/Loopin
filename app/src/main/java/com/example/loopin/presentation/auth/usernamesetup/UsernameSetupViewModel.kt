@@ -1,7 +1,9 @@
 package com.example.loopin.presentation.auth.usernamesetup
 
+import com.example.loopin.core.util.UsernameRules
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.loopin.core.common.DispatcherProvider
 import com.example.loopin.core.common.Result
 import com.example.loopin.domain.repository.AuthRepository
 import com.example.loopin.domain.repository.UserRepository
@@ -13,12 +15,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-private val USERNAME_REGEX = "^[a-z0-9][a-z0-9._]{2,19}$".toRegex()
 
 @HiltViewModel
 class UsernameSetupViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(UsernameSetupUiState())
@@ -47,9 +48,9 @@ class UsernameSetupViewModel @Inject constructor(
 
         if (trimmed.isBlank()) return
 
-        if (!lower.matches(USERNAME_REGEX)) {
+        if (!UsernameRules.isValid(lower)) {
             _uiState.value = _uiState.value.copy(
-                usernameError = "Username must be 3-20 chars: letters, numbers, dots, underscores, starting with letter/number",
+                usernameError = UsernameRules.FORMAT_HINT,
                 isUsernameAvailable = false
             )
             return
@@ -82,6 +83,7 @@ class UsernameSetupViewModel @Inject constructor(
     }
 
     private fun saveUsername() {
+        if (_uiState.value.isLoading) return
         val username = _uiState.value.username.trim()
         if (username.isBlank() || _uiState.value.isUsernameAvailable != true) {
             _uiState.value = _uiState.value.copy(
